@@ -1,28 +1,31 @@
 """Fit a merchant archetype from data/<MERCHANT>/{signals,experiment}.csv.
 
 Usage:
-    python scripts/fit_archetype.py --merchant TMC
-    python scripts/fit_archetype.py --merchant PlumGoodness --prior-strength 5
+    python -m archetype_lab.cli.fit --merchant TMC --name base
+    python -m archetype_lab.cli.fit --merchant TMC --name base_no_shrinkage --prior-strength 0
 
 Reads `data/<merchant>/config.json` for merchant_id, name, flag_meanings, and
-experiment_end_date. Writes `archetypes/<merchant_lower>.json`.
+experiment_end_date. Writes `archetypes/<merchant_lower>/<name>.json`.
 """
 import argparse
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from simulator import load_merchant_config
-from simulator.fitting import fit_archetype
+from shared.merchant_config import load_merchant_config
+from shared.paths import archetype_path
+from archetype_lab.fitting import fit_archetype
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--merchant", required=True, help="Merchant folder under data/")
+    parser.add_argument("--name", default="base",
+                        help="Archetype name; output goes to archetypes/<merchant>/<name>.json (default: base)")
     parser.add_argument("--prior-strength", type=float, default=0.0,
-                        help="Beta-Binomial shrinkage strength toward merchant-wide. Default 0 (no shrinkage).")
+                        help="Beta-Binomial shrinkage toward merchant-wide. Default 0 (no shrinkage).")
     args = parser.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
@@ -37,7 +40,7 @@ def main() -> None:
         experiment_end_date=cfg.experiment_end_date,
     )
 
-    out = cfg.archetype_path
+    out = archetype_path(REPO, args.merchant, args.name)
     out.parent.mkdir(parents=True, exist_ok=True)
     arch.to_json(out)
     print(f"wrote {out}")

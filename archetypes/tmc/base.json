@@ -1,4 +1,5 @@
 {
+  "schema_version": "1.0",
   "merchant_id": 22,
   "merchant_name": "The Man Company",
   "flag_meanings": {
@@ -918,7 +919,7 @@
     }
   },
   "provenance": {
-    "fit_timestamp": "2026-05-07T11:23:42.829918",
+    "fit_timestamp": "2026-05-12T12:24:18.724786",
     "signals_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/signals.csv",
     "experiment_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/experiment.csv",
     "prior_strength": 0.0,
