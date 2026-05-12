@@ -1,8 +1,8 @@
 """Generate N variant archetypes for a merchant from a declarative spec.
 
 Usage:
-    python scripts/make_variants.py --merchant TMC
-    python scripts/make_variants.py --merchant TMC --spec custom_spec.json --force
+    python -m archetype_lab.cli.make_variants --merchant TMC
+    python -m archetype_lab.cli.make_variants --merchant TMC --spec custom_spec.json --force
 
 Reads `data/<merchant>/variants_spec.json` (or --spec override). Each variant
 inherits the base merchant's volume/funnel/cell distribution and rebuilds only
@@ -31,12 +31,13 @@ import sys
 from pathlib import Path
 from typing import Dict, Tuple
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from simulator import load_merchant_config
-from simulator.archetype import Archetype
-from simulator.variants import make_variant
+from shared.merchant_config import load_merchant_config
+from shared.archetype_schema import Archetype
+from shared.paths import variant_archetype_path
+from archetype_lab.variants import make_variant
 
 
 Cell = Tuple[str, str, str]
@@ -113,10 +114,8 @@ def main() -> None:
         raise SystemExit(f"{spec_path}: 'variants' must be a non-empty list")
 
     base = Archetype.from_json(cfg.archetype_path)
-    cfg.variants_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"base: {cfg.archetype_path}")
-    print(f"out dir: {cfg.variants_dir}")
     print()
 
     seen_names: set = set()
@@ -131,7 +130,8 @@ def main() -> None:
         lift_pp = float(entry.get("lift_pp", 0.0))
         winner_per_cell = _build_winner_per_cell(entry, base)
 
-        out_path = cfg.variants_dir / f"{name}.json"
+        out_path = variant_archetype_path(REPO, args.merchant, name)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         if out_path.exists() and not args.force:
             print(f"  SKIP {name}: {out_path} exists (use --force to overwrite)")
             continue
