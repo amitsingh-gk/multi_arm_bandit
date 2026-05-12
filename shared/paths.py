@@ -47,6 +47,7 @@ def archetype_card_path(repo_root: Path, merchant: str, name: str) -> Path:
 
 
 def variant_archetype_card_path(repo_root: Path, merchant: str, name: str) -> Path:
+    """Resolve the diagnostic-card path sibling to a variant archetype JSON."""
     _validate_name(name, field="variant name")
     return Path(repo_root) / "archetypes" / merchant.lower() / "variants" / f"{name}.archetype_card.html"
 
@@ -71,9 +72,8 @@ def run_dir(
         raise ValueError("archetype must be a non-empty string")
     if archetype.startswith("/"):
         raise ValueError(f"archetype={archetype!r} would escape the merchant directory")
-    if archetype != "variants" and not archetype.startswith("variants/"):
-        if ".." in archetype.split("/"):
-            raise ValueError(f"archetype={archetype!r} contains '..'")
+    if ".." in archetype.split("/"):
+        raise ValueError(f"archetype={archetype!r} contains '..'")
     _validate_name(kind, field="run kind")
     _validate_name(ts, field="timestamp")
     return Path(repo_root) / "runs" / merchant.lower() / archetype / kind / ts

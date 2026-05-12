@@ -69,3 +69,19 @@ def test_archetype_path_rejects_path_traversal():
     """Defense: a malicious 'name' like '../escape' must not let callers escape the merchant dir."""
     with pytest.raises(ValueError):
         archetype_path(REPO, "TMC", "../escape")
+
+
+def test_run_dir_rejects_traversal_in_archetype():
+    """The archetype arg accepts either 'base' or 'variants/<name>'. Both paths
+    must reject '..' anywhere in the value, including past the 'variants/' prefix."""
+    with pytest.raises(ValueError):
+        run_dir(REPO, "TMC", archetype="../escape", kind="baseline", ts="2026-05-12T14-00")
+    with pytest.raises(ValueError):
+        run_dir(REPO, "TMC", archetype="variants/../escape", kind="baseline", ts="2026-05-12T14-00")
+
+
+def test_run_dir_rejects_traversal_in_kind_or_ts():
+    with pytest.raises(ValueError):
+        run_dir(REPO, "TMC", archetype="base", kind="..", ts="2026-05-12T14-00")
+    with pytest.raises(ValueError):
+        run_dir(REPO, "TMC", archetype="base", kind="baseline", ts="../escape")
