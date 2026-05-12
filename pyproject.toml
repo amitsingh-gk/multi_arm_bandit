@@ -1,0 +1,14 @@
+[project]
+name = "mab-v2"
+version = "0.1.0"
+description = "MAB_V2 simulator + V1 baseline workspace. See CLAUDE.md."
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["shared*", "archetype_lab*", "evaluation*", "viz*"]
+exclude = ["tests*", "scripts*", "simulator*", "docs*"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
