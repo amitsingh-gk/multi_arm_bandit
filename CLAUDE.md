@@ -8,26 +8,37 @@ A synthetic-data simulator that drives the production MAB optimizer (V1, in `../
 
 ```
 MAB_V2/
-├── simulator/                    Phase 1 code: archetype, fitting, generator, merchant_config, runner, variants
-├── tests/                        46 tests across archetype, fitting, generator, runner, sanity, variants, smoke
-├── scripts/                      CLI entry points: fit_archetype, run_baseline, compare_to_prod, make_variants, run_variants
-├── data/                         Per-merchant inputs. One folder per merchant.
+├── shared/                       schemas + cross-cutting (Phase 1)
+│   ├── archetype_schema.py
+│   ├── merchant_config.py
+│   ├── paths.py
+│   └── tests/
+├── archetype_lab/                Compartment 1 (Phase 2)
+│   ├── fitting.py
+│   ├── generator.py
+│   ├── variants.py
+│   ├── cli/                      fit.py, design_variants.py, make_variants.py
+│   └── tests/                    test_fitting/generator/variants/sanity
+├── simulator/                    transitional re-export shim (removed in Phase 3)
+├── scripts/                      remaining scripts (move in Phase 3-4)
+├── tests/                        conftest.py + remaining tests
+├── data/                         per-merchant inputs (unchanged)
 │   └── TMC/
-│       ├── signals.csv           TMC's daily request log (was new_signal_order.csv)
+│       ├── signals.csv           TMC's daily request log
 │       ├── experiment.csv        TMC's prod day-on-day per-arm metrics
 │       ├── spg.csv               TMC's Day-1 grid: 27 cells × 4 treatment arms
 │       ├── config.json           merchant_id, name, flag_meanings, V1 prod settings
 │       └── variants_spec.json    declarative N-variant spec
-├── archetypes/                   Fitted artifacts.
-│   ├── tmc.json                  base TMC archetype
-│   └── variants/<merchant>/      generated variant archetypes (synthetic — gated by sanity tests)
-├── runs/                         Per-run output directories.
-│   ├── <merchant>/<timestamp>/                       baseline runs (auto-compared vs prod)
-│   └── variants/<merchant>/<variant>/<timestamp>/    variant runs (no prod comparison)
-├── docs/                         Specs and design notes (historical)
-├── CLAUDE.md                     This file — what's in the repo + how to drive it
-├── plan.md                       2-week roadmap + project context (Phase 2/3 work plan)
-└── pytest.ini
+├── archetypes/                   NEW layout per-merchant archetype storage
+│   └── <merchant>/
+│       ├── base.json
+│       └── variants/<name>.json
+├── runs/                         NEW layout per-merchant run output
+│   └── <merchant>/
+│       ├── base/baseline/<timestamp>/
+│       └── variants/<variant_name>/<timestamp>/
+├── docs/                         Specs and design notes
+├── CLAUDE.md, plan.md, pytest.ini, pyproject.toml
 ```
 
 ## Module reference
@@ -105,8 +116,8 @@ No Python edits required to add a merchant. The `data/<MERCHANT>/config.json` is
 ### Fit a merchant archetype
 
 ```bash
-python scripts/fit_archetype.py --merchant TMC
-# optional: --prior-strength <float>  (default 0 = no shrinkage)
+python -m archetype_lab.cli.fit --merchant TMC --name base
+# optional: --prior-strength <float>  (default 0)
 ```
 
 Reads `data/<merchant>/{signals,experiment}.csv` + `config.json`, writes `archetypes/<merchant_lower>.json`, prints the fidelity summary.
@@ -161,16 +172,16 @@ Two stages — designing the spec from prod data, then materializing variant arc
 
 ```bash
 # 1. Confirm base sanity is green BEFORE generating variants:
-pytest tests/test_sanity.py -v
+pytest archetype_lab/tests/test_sanity.py -v
 
 # 2. Design 5 mixed variants from prod data + write spec + visualization grid:
-python scripts/design_variants.py --merchant TMC
+python -m archetype_lab.cli.design_variants --merchant TMC
 #    writes data/TMC/variants_spec.json
 #    writes data/TMC/variant_winners_grid.csv (27 rows × 5 variant columns + baseline)
 
 # 3. Materialize variant archetypes from the spec:
-python scripts/make_variants.py --merchant TMC --force
-#    writes archetypes/variants/tmc/<name>.json for each entry
+python -m archetype_lab.cli.make_variants --merchant TMC --force
+#    writes archetypes/tmc/variants/<name>.json for each entry
 ```
 
 **`design_variants.py` does the data-driven heavy lifting.** It reads the merchant's prod day-on-day file, computes per-(cell, action) orders + CR over the experiment window, and produces 5 mixed variant patterns:
@@ -185,7 +196,7 @@ python scripts/make_variants.py --merchant TMC --force
 
 The resulting `variant_winners_grid.csv` is the visualization. One row per cell, columns: `S1,S2,S3, cell_total_requests, cell_total_orders, cell_min_arm_orders, low_confidence, baseline_winner, baseline_winner_cr, baseline_winner_orders, V1_baseline_projected, V2_anti_baseline, V3_s1_correlated, V4_s2_correlated, V5_round_robin_balanced`. `low_confidence=TRUE` flags cells where any arm has <`min_orders_for_convergence` orders in the prod window — for TMC, that's 25/27 cells, so the baseline column is mostly projection. The grid lets you see the entire variant design at a glance and audit which cells pick which winners.
 
-To customize the patterns, edit the `S1_CORRELATED` / `S2_CORRELATED` / `ROUND_ROBIN_ARMS` / `VARIANT_LIFTS` dicts at the top of `scripts/design_variants.py` and re-run.
+To customize the patterns, edit the `S1_CORRELATED` / `S2_CORRELATED` / `ROUND_ROBIN_ARMS` / `VARIANT_LIFTS` dicts at the top of `archetype_lab/cli/design_variants.py` and re-run.
 
 Spec format (machine-readable, hand-editable if you prefer):
 
@@ -204,17 +215,17 @@ Spec format (machine-readable, hand-editable if you prefer):
 - Treatment arms: `[0|1, 0|1]`. Control: `["control", "control"]`.
 - `lift_pp` — strictly > 0; absolute probability units (0.02 = +2pp).
 
-**Variants are gated.** Neither `design_variants.py` nor `make_variants.py` enforces sanity-test pass — the user is responsible for running `pytest tests/test_sanity.py` and confirming green before generating variants. Otherwise downstream "rule X converges in N days" claims rest on an unverified simulator.
+**Variants are gated.** Neither `design_variants.py` nor `make_variants.py` enforces sanity-test pass — the user is responsible for running `pytest archetype_lab/tests/test_sanity.py` and confirming green before generating variants. Otherwise downstream "rule X converges in N days" claims rest on an unverified simulator.
 
 ### Run a variant through V1 (no prod comparison)
 
 ```bash
-python scripts/run_variants.py --merchant TMC                                  # all variants in archetypes/variants/tmc/
-python scripts/run_variants.py --merchant TMC --variant uniform_winner_11_lift_2pp
+python scripts/run_variants.py --merchant TMC                                  # all variants in archetypes/tmc/variants/
+python scripts/run_variants.py --merchant TMC --variant baseline_projected
 # optional: --max-days (default 60), --seed, --start-date
 ```
 
-Per-variant output: `runs/variants/<merchant_lower>/<variant_name>/<timestamp>/{day_on_day,daily_summary,final_grid,meta,mab_optimizer.log}`. **No `comparison_to_prod` step** — variants are synthetic, the variant's own `provenance.variant_winner_per_cell` + `variant_lift_pp` are the ground truth for downstream convergence-rule scoring.
+Per-variant output: `runs/<merchant_lower>/variants/<variant_name>/<timestamp>/{day_on_day,daily_summary,final_grid,meta,mab_optimizer.log}`. **No `comparison_to_prod` step** — variants are synthetic, the variant's own `provenance.variant_winner_per_cell` + `variant_lift_pp` are the ground truth for downstream convergence-rule scoring.
 
 ## V1 reference
 
