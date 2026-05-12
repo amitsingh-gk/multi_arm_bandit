@@ -1,7 +1,7 @@
 """Design 5 graded-difficulty variants for a merchant from prod data + write spec + visualization.
 
 Usage:
-    python scripts/design_variants.py --merchant TMC
+    python -m archetype_lab.cli.design_variants --merchant TMC
 
 Reads `data/<merchant>/experiment.csv`, computes per-(cell, arm) orders + CR,
 and produces a 6-entry spec: an "honest baseline" (V0) + 5 variants graded by
@@ -46,10 +46,10 @@ from typing import Dict, List, Tuple
 import numpy as np
 import pandas as pd
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from simulator import load_merchant_config
+from shared.merchant_config import load_merchant_config
 
 
 Cell = Tuple[str, str, str]
