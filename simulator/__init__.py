@@ -14,7 +14,7 @@ from archetype_lab.fitting import fit_archetype
 from archetype_lab.generator import SimulatorGenerator
 from shared.merchant_config import MerchantConfig, V1Config, load_merchant_config
 from .runner import run_simulation
-from .variants import make_variant
+from archetype_lab.variants import make_variant
 
 __all__ = [
     "Archetype",
