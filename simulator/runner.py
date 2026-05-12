@@ -13,7 +13,7 @@ import pandas as pd
 sys.path.insert(0, str((Path(__file__).resolve().parents[2] / "MAB_prod")))
 from mab_production_code_redesigned import MABOptimizer  # type: ignore
 
-from .archetype import Archetype
+from shared.archetype_schema import Archetype
 from .generator import SimulatorGenerator
 from .rules.base import ConvergenceRule
 

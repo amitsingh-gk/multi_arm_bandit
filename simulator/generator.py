@@ -1,7 +1,7 @@
 from typing import Dict, Set, Tuple
 import numpy as np
 import pandas as pd
-from .archetype import Archetype, NormalParams
+from shared.archetype_schema import Archetype, NormalParams
 
 Cell = Tuple[str, str, str]
 Action = Tuple[int, int]

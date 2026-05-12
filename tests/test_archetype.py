@@ -1,4 +1,4 @@
-from simulator.archetype import (
+from shared.archetype_schema import (
     Archetype, SignalActionTruth, ActionTruth, NormalParams,
 )
 import json

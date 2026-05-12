@@ -9,7 +9,7 @@ from simulator.fitting import (
     fit_signal_marginals,
     fit_archetype,
 )
-from simulator.archetype import Archetype, NormalParams
+from shared.archetype_schema import Archetype, NormalParams
 
 
 def test_overlap_dates_intersects_both_sources(signals_csv, experiment_csv):

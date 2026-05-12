@@ -1,6 +1,15 @@
-"""TMC archetype simulator. See docs/superpowers/specs/2026-05-01-tmc-archetype-synthetic-data-design.md."""
+"""Transitional re-export shim. Real code lives in shared/, archetype_lab/, evaluation/.
 
-from .archetype import Archetype, SignalActionTruth, ActionTruth, NormalParams
+This shim exists to keep pre-refactor callers (scripts/, future agents) working
+during Phases 1–3. It is deleted in Phase 3 when simulator/ is removed entirely.
+"""
+
+from shared.archetype_schema import (
+    Archetype,
+    SignalActionTruth,
+    ActionTruth,
+    NormalParams,
+)
 from .fitting import fit_archetype
 from .generator import SimulatorGenerator
 from .merchant_config import MerchantConfig, V1Config, load_merchant_config

@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from ..archetype import Archetype
+from shared.archetype_schema import Archetype
 from .base import (
     ConvergenceRule,
     SignalTuple,

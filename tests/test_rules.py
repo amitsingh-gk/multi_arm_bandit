@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from simulator.archetype import (
+from shared.archetype_schema import (
     Archetype,
     NormalParams,
     ActionTruth,

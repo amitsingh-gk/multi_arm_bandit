@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Dict, Tuple
 
-from .archetype import (
+from shared.archetype_schema import (
     Archetype, Cell, Action, SignalActionTruth, _encode_key,
 )
 

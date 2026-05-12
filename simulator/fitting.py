@@ -4,7 +4,7 @@ from datetime import datetime, date
 import numpy as np
 import pandas as pd
 import json as _json
-from .archetype import (
+from shared.archetype_schema import (
     Cell, Action, ActionToken, SignalActionTruth, ActionTruth, Archetype, NormalParams,
 )
 

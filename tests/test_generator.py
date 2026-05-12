@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from simulator.archetype import Archetype
+from shared.archetype_schema import Archetype
 from simulator.fitting import fit_archetype
 from simulator.generator import (
     sample_daily_volumes,

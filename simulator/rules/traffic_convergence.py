@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from ..archetype import Archetype
+from shared.archetype_schema import Archetype
 from .base import (
     ConvergenceRule,
     cell_grid,

@@ -7,7 +7,7 @@ a winner-per-cell spec; everything else carries through.
 import numpy as np
 import pytest
 
-from simulator.archetype import Archetype, SignalActionTruth, NormalParams
+from shared.archetype_schema import Archetype, SignalActionTruth, NormalParams
 from simulator.fitting import fit_archetype
 from simulator.runner import run_simulation
 from simulator.variants import make_variant
