@@ -1,0 +1,92 @@
+{
+  "fields": [
+    {
+      "name": "S1",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "S2",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "S3",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "cell_total_requests",
+      "type": "integer",
+      "format": "default"
+    },
+    {
+      "name": "cell_total_orders",
+      "type": "integer",
+      "format": "default"
+    },
+    {
+      "name": "cell_min_arm_orders",
+      "type": "integer",
+      "format": "default"
+    },
+    {
+      "name": "qualifying_arm_count",
+      "type": "integer",
+      "format": "default"
+    },
+    {
+      "name": "projection_source",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "baseline_winner_cr",
+      "type": "number",
+      "format": "default"
+    },
+    {
+      "name": "baseline_winner_orders",
+      "type": "integer",
+      "format": "default"
+    },
+    {
+      "name": "V0_baseline",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "V1_diff2",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "V2_diff4",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "V3_diff6",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "V4_diff8",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "V5_diff10",
+      "type": "string",
+      "format": "default"
+    },
+    {
+      "name": "flipped_in",
+      "type": "string",
+      "format": "default"
+    }
+  ],
+  "missingValues": [
+    ""
+  ]
+}

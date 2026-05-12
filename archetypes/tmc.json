@@ -1,0 +1,998 @@
+{
+  "merchant_id": 22,
+  "merchant_name": "The Man Company",
+  "flag_meanings": {
+    "S1": "high_aov_perc_processed",
+    "S2": "prepaid_perc_processed",
+    "S3": "model_risk_flag",
+    "A1": "show_method_pricing",
+    "A2": "show_upi_preffered_panel"
+  },
+  "daily_total_requests": {
+    "mean": 6446.714285714285,
+    "std": 1074.8152920794867
+  },
+  "daily_signal_population_rate": {
+    "mean": 0.5213738563543738,
+    "std": 0.02228711899961214
+  },
+  "daily_eligible_among_populated_rate": {
+    "mean": 0.6643614062295254,
+    "std": 0.12981941395534471
+  },
+  "joint_cell_pmf": {
+    "H|H|H": 0.000745489786789921,
+    "H|H|L": 0.030177426569256,
+    "H|H|M": 0.006470851349336514,
+    "H|L|H": 0.0034292530192336365,
+    "H|L|L": 0.02322946175637394,
+    "H|L|M": 0.017205904279111377,
+    "H|M|H": 0.00041747428060235573,
+    "H|M|L": 0.006560310123751305,
+    "H|M|M": 0.001848814671239004,
+    "L|H|H": 0.0019084538541821977,
+    "L|H|L": 0.0764872521246459,
+    "L|H|M": 0.021678842999850904,
+    "L|L|H": 0.04580289250037275,
+    "L|L|L": 0.29652601759355895,
+    "L|L|M": 0.2635157298345013,
+    "L|M|H": 0.0015804383479946324,
+    "L|M|L": 0.02647979722677799,
+    "L|M|M": 0.010347398240644103,
+    "M|H|H": 0.0005665722379603399,
+    "M|H|L": 0.04878485164753243,
+    "M|H|M": 0.00632175339197853,
+    "M|L|H": 0.006500670940808111,
+    "M|L|L": 0.03047562248397197,
+    "M|L|M": 0.022394513195169226,
+    "M|M|H": 0.0021470105859549725,
+    "M|M|L": 0.03596242731474579,
+    "M|M|M": 0.012434769643655882
+  },
+  "signal_marginal_pmf": {
+    "high_aov_perc_processed": {
+      "H": 0.09008498583569405,
+      "L": 0.7443268227225287,
+      "M": 0.16558819144177725
+    },
+    "prepaid_perc_processed": {
+      "H": 0.19314149396153274,
+      "L": 0.7090800656031012,
+      "M": 0.09777844043536603
+    },
+    "model_risk_flag": {
+      "H": 0.0630982555538989,
+      "L": 0.5746831668406143,
+      "M": 0.3622185776054868
+    }
+  },
+  "signal_cr_marginal": {
+    "high_aov_perc_processed": {
+      "H": 0.31016219794769945,
+      "L": 0.22386923600817274,
+      "M": 0.34665946335314246
+    },
+    "prepaid_perc_processed": {
+      "H": 0.3845916319283619,
+      "L": 0.2037512090500021,
+      "M": 0.33973772491613297
+    },
+    "model_risk_flag": {
+      "H": 0.06001890359168242,
+      "L": 0.3266915732669157,
+      "M": 0.16687247880135012
+    }
+  },
+  "signal_action_truth": {
+    "H|H|H|0|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9932381667918858,
+      "n_requests": 5,
+      "historical_weight": 1.0
+    },
+    "H|H|H|0|1": {
+      "cr": 0.5,
+      "prepaid_rate": 1.0,
+      "n_requests": 4,
+      "historical_weight": 1.0
+    },
+    "H|H|H|1|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9963662790697675,
+      "n_requests": 3,
+      "historical_weight": 1.0
+    },
+    "H|H|H|1|1": {
+      "cr": 0.42857142857142855,
+      "prepaid_rate": 1.0,
+      "n_requests": 7,
+      "historical_weight": 1.0
+    },
+    "H|H|H|control|control": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9955479452054794,
+      "n_requests": 6,
+      "historical_weight": 1.0
+    },
+    "H|H|L|0|0": {
+      "cr": 0.4021164021164021,
+      "prepaid_rate": 0.9868421052631579,
+      "n_requests": 189,
+      "historical_weight": 1.0
+    },
+    "H|H|L|0|1": {
+      "cr": 0.4031413612565445,
+      "prepaid_rate": 1.0,
+      "n_requests": 191,
+      "historical_weight": 1.0
+    },
+    "H|H|L|1|0": {
+      "cr": 0.4421052631578947,
+      "prepaid_rate": 1.0,
+      "n_requests": 190,
+      "historical_weight": 1.0
+    },
+    "H|H|L|1|1": {
+      "cr": 0.5,
+      "prepaid_rate": 1.0,
+      "n_requests": 216,
+      "historical_weight": 1.0
+    },
+    "H|H|L|control|control": {
+      "cr": 0.4247787610619469,
+      "prepaid_rate": 0.9895833333333334,
+      "n_requests": 226,
+      "historical_weight": 1.0
+    },
+    "H|H|M|0|0": {
+      "cr": 0.125,
+      "prepaid_rate": 1.0,
+      "n_requests": 40,
+      "historical_weight": 1.0
+    },
+    "H|H|M|0|1": {
+      "cr": 0.2826086956521739,
+      "prepaid_rate": 1.0,
+      "n_requests": 46,
+      "historical_weight": 1.0
+    },
+    "H|H|M|1|0": {
+      "cr": 0.2926829268292683,
+      "prepaid_rate": 1.0,
+      "n_requests": 41,
+      "historical_weight": 1.0
+    },
+    "H|H|M|1|1": {
+      "cr": 0.3269230769230769,
+      "prepaid_rate": 1.0,
+      "n_requests": 52,
+      "historical_weight": 1.0
+    },
+    "H|H|M|control|control": {
+      "cr": 0.21052631578947367,
+      "prepaid_rate": 1.0,
+      "n_requests": 38,
+      "historical_weight": 1.0
+    },
+    "H|L|H|0|0": {
+      "cr": 0.08,
+      "prepaid_rate": 1.0,
+      "n_requests": 25,
+      "historical_weight": 1.0
+    },
+    "H|L|H|0|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9934450109249818,
+      "n_requests": 28,
+      "historical_weight": 1.0
+    },
+    "H|L|H|1|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9963662790697675,
+      "n_requests": 14,
+      "historical_weight": 1.0
+    },
+    "H|L|H|1|1": {
+      "cr": 0.047619047619047616,
+      "prepaid_rate": 1.0,
+      "n_requests": 21,
+      "historical_weight": 1.0
+    },
+    "H|L|H|control|control": {
+      "cr": 0.037037037037037035,
+      "prepaid_rate": 1.0,
+      "n_requests": 27,
+      "historical_weight": 1.0
+    },
+    "H|L|L|0|0": {
+      "cr": 0.3116883116883117,
+      "prepaid_rate": 1.0,
+      "n_requests": 154,
+      "historical_weight": 1.0
+    },
+    "H|L|L|0|1": {
+      "cr": 0.2645161290322581,
+      "prepaid_rate": 1.0,
+      "n_requests": 155,
+      "historical_weight": 1.0
+    },
+    "H|L|L|1|0": {
+      "cr": 0.2684563758389262,
+      "prepaid_rate": 1.0,
+      "n_requests": 149,
+      "historical_weight": 1.0
+    },
+    "H|L|L|1|1": {
+      "cr": 0.3181818181818182,
+      "prepaid_rate": 1.0,
+      "n_requests": 154,
+      "historical_weight": 1.0
+    },
+    "H|L|L|control|control": {
+      "cr": 0.2874251497005988,
+      "prepaid_rate": 1.0,
+      "n_requests": 167,
+      "historical_weight": 1.0
+    },
+    "H|L|M|0|0": {
+      "cr": 0.1981981981981982,
+      "prepaid_rate": 1.0,
+      "n_requests": 111,
+      "historical_weight": 1.0
+    },
+    "H|L|M|0|1": {
+      "cr": 0.2,
+      "prepaid_rate": 1.0,
+      "n_requests": 125,
+      "historical_weight": 1.0
+    },
+    "H|L|M|1|0": {
+      "cr": 0.21238938053097345,
+      "prepaid_rate": 0.9583333333333334,
+      "n_requests": 113,
+      "historical_weight": 1.0
+    },
+    "H|L|M|1|1": {
+      "cr": 0.18811881188118812,
+      "prepaid_rate": 1.0,
+      "n_requests": 101,
+      "historical_weight": 1.0
+    },
+    "H|L|M|control|control": {
+      "cr": 0.11023622047244094,
+      "prepaid_rate": 1.0,
+      "n_requests": 127,
+      "historical_weight": 1.0
+    },
+    "H|M|H|0|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9932381667918858,
+      "n_requests": 2,
+      "historical_weight": 1.0
+    },
+    "H|M|H|0|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9934450109249818,
+      "n_requests": 2,
+      "historical_weight": 1.0
+    },
+    "H|M|H|1|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9963662790697675,
+      "n_requests": 5,
+      "historical_weight": 1.0
+    },
+    "H|M|H|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9986206896551724,
+      "n_requests": 4,
+      "historical_weight": 1.0
+    },
+    "H|M|H|control|control": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9955479452054794,
+      "n_requests": 1,
+      "historical_weight": 1.0
+    },
+    "H|M|L|0|0": {
+      "cr": 0.5833333333333334,
+      "prepaid_rate": 1.0,
+      "n_requests": 24,
+      "historical_weight": 1.0
+    },
+    "H|M|L|0|1": {
+      "cr": 0.3902439024390244,
+      "prepaid_rate": 1.0,
+      "n_requests": 41,
+      "historical_weight": 1.0
+    },
+    "H|M|L|1|0": {
+      "cr": 0.3392857142857143,
+      "prepaid_rate": 1.0,
+      "n_requests": 56,
+      "historical_weight": 1.0
+    },
+    "H|M|L|1|1": {
+      "cr": 0.4,
+      "prepaid_rate": 1.0,
+      "n_requests": 50,
+      "historical_weight": 1.0
+    },
+    "H|M|L|control|control": {
+      "cr": 0.3469387755102041,
+      "prepaid_rate": 1.0,
+      "n_requests": 49,
+      "historical_weight": 1.0
+    },
+    "H|M|M|0|0": {
+      "cr": 0.14285714285714285,
+      "prepaid_rate": 1.0,
+      "n_requests": 14,
+      "historical_weight": 1.0
+    },
+    "H|M|M|0|1": {
+      "cr": 0.2,
+      "prepaid_rate": 1.0,
+      "n_requests": 15,
+      "historical_weight": 1.0
+    },
+    "H|M|M|1|0": {
+      "cr": 0.3,
+      "prepaid_rate": 1.0,
+      "n_requests": 10,
+      "historical_weight": 1.0
+    },
+    "H|M|M|1|1": {
+      "cr": 0.4,
+      "prepaid_rate": 1.0,
+      "n_requests": 10,
+      "historical_weight": 1.0
+    },
+    "H|M|M|control|control": {
+      "cr": 0.3076923076923077,
+      "prepaid_rate": 1.0,
+      "n_requests": 13,
+      "historical_weight": 1.0
+    },
+    "L|H|H|0|0": {
+      "cr": 0.125,
+      "prepaid_rate": 1.0,
+      "n_requests": 16,
+      "historical_weight": 1.0
+    },
+    "L|H|H|0|1": {
+      "cr": 0.23076923076923078,
+      "prepaid_rate": 1.0,
+      "n_requests": 13,
+      "historical_weight": 1.0
+    },
+    "L|H|H|1|0": {
+      "cr": 0.1,
+      "prepaid_rate": 1.0,
+      "n_requests": 10,
+      "historical_weight": 1.0
+    },
+    "L|H|H|1|1": {
+      "cr": 0.21428571428571427,
+      "prepaid_rate": 1.0,
+      "n_requests": 14,
+      "historical_weight": 1.0
+    },
+    "L|H|H|control|control": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9955479452054794,
+      "n_requests": 11,
+      "historical_weight": 1.0
+    },
+    "L|H|L|0|0": {
+      "cr": 0.40711462450592883,
+      "prepaid_rate": 0.9951456310679612,
+      "n_requests": 506,
+      "historical_weight": 1.0
+    },
+    "L|H|L|0|1": {
+      "cr": 0.3594306049822064,
+      "prepaid_rate": 0.995049504950495,
+      "n_requests": 562,
+      "historical_weight": 1.0
+    },
+    "L|H|L|1|0": {
+      "cr": 0.3913978494623656,
+      "prepaid_rate": 0.9945054945054945,
+      "n_requests": 465,
+      "historical_weight": 1.0
+    },
+    "L|H|L|1|1": {
+      "cr": 0.3879472693032015,
+      "prepaid_rate": 0.9951456310679612,
+      "n_requests": 531,
+      "historical_weight": 1.0
+    },
+    "L|H|L|control|control": {
+      "cr": 0.37524950099800397,
+      "prepaid_rate": 1.0,
+      "n_requests": 501,
+      "historical_weight": 1.0
+    },
+    "L|H|M|0|0": {
+      "cr": 0.22929936305732485,
+      "prepaid_rate": 0.9722222222222222,
+      "n_requests": 157,
+      "historical_weight": 1.0
+    },
+    "L|H|M|0|1": {
+      "cr": 0.26744186046511625,
+      "prepaid_rate": 1.0,
+      "n_requests": 172,
+      "historical_weight": 1.0
+    },
+    "L|H|M|1|0": {
+      "cr": 0.23880597014925373,
+      "prepaid_rate": 1.0,
+      "n_requests": 134,
+      "historical_weight": 1.0
+    },
+    "L|H|M|1|1": {
+      "cr": 0.2748091603053435,
+      "prepaid_rate": 1.0,
+      "n_requests": 131,
+      "historical_weight": 1.0
+    },
+    "L|H|M|control|control": {
+      "cr": 0.18796992481203006,
+      "prepaid_rate": 1.0,
+      "n_requests": 133,
+      "historical_weight": 1.0
+    },
+    "L|L|H|0|0": {
+      "cr": 0.03254437869822485,
+      "prepaid_rate": 1.0,
+      "n_requests": 338,
+      "historical_weight": 1.0
+    },
+    "L|L|H|0|1": {
+      "cr": 0.0443213296398892,
+      "prepaid_rate": 1.0,
+      "n_requests": 361,
+      "historical_weight": 1.0
+    },
+    "L|L|H|1|0": {
+      "cr": 0.0421455938697318,
+      "prepaid_rate": 1.0,
+      "n_requests": 261,
+      "historical_weight": 1.0
+    },
+    "L|L|H|1|1": {
+      "cr": 0.08270676691729323,
+      "prepaid_rate": 1.0,
+      "n_requests": 266,
+      "historical_weight": 1.0
+    },
+    "L|L|H|control|control": {
+      "cr": 0.05806451612903226,
+      "prepaid_rate": 1.0,
+      "n_requests": 310,
+      "historical_weight": 1.0
+    },
+    "L|L|L|0|0": {
+      "cr": 0.2878787878787879,
+      "prepaid_rate": 0.9904306220095693,
+      "n_requests": 726,
+      "historical_weight": 1.0
+    },
+    "L|L|L|0|1": {
+      "cr": 0.29814550641940085,
+      "prepaid_rate": 0.9952153110047847,
+      "n_requests": 701,
+      "historical_weight": 1.0
+    },
+    "L|L|L|1|0": {
+      "cr": 0.25705939629990265,
+      "prepaid_rate": 0.9962121212121212,
+      "n_requests": 1027,
+      "historical_weight": 1.0
+    },
+    "L|L|L|1|1": {
+      "cr": 0.2722117202268431,
+      "prepaid_rate": 1.0,
+      "n_requests": 1058,
+      "historical_weight": 1.0
+    },
+    "L|L|L|control|control": {
+      "cr": 0.26119402985074625,
+      "prepaid_rate": 0.9952380952380953,
+      "n_requests": 6432,
+      "historical_weight": 1.0
+    },
+    "L|L|M|0|0": {
+      "cr": 0.14491803278688525,
+      "prepaid_rate": 0.9864253393665159,
+      "n_requests": 1525,
+      "historical_weight": 1.0
+    },
+    "L|L|M|0|1": {
+      "cr": 0.14486279514996808,
+      "prepaid_rate": 0.9779735682819384,
+      "n_requests": 1567,
+      "historical_weight": 1.0
+    },
+    "L|L|M|1|0": {
+      "cr": 0.1403294691885296,
+      "prepaid_rate": 1.0,
+      "n_requests": 1639,
+      "historical_weight": 1.0
+    },
+    "L|L|M|1|1": {
+      "cr": 0.14116915422885573,
+      "prepaid_rate": 0.9955947136563876,
+      "n_requests": 1608,
+      "historical_weight": 1.0
+    },
+    "L|L|M|control|control": {
+      "cr": 0.1545236188951161,
+      "prepaid_rate": 0.9922279792746114,
+      "n_requests": 2498,
+      "historical_weight": 1.0
+    },
+    "L|M|H|0|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9932381667918858,
+      "n_requests": 11,
+      "historical_weight": 1.0
+    },
+    "L|M|H|0|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9934450109249818,
+      "n_requests": 7,
+      "historical_weight": 1.0
+    },
+    "L|M|H|1|0": {
+      "cr": 0.3,
+      "prepaid_rate": 1.0,
+      "n_requests": 10,
+      "historical_weight": 1.0
+    },
+    "L|M|H|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9986206896551724,
+      "n_requests": 13,
+      "historical_weight": 1.0
+    },
+    "L|M|H|control|control": {
+      "cr": 0.25,
+      "prepaid_rate": 1.0,
+      "n_requests": 12,
+      "historical_weight": 1.0
+    },
+    "L|M|L|0|0": {
+      "cr": 0.3564356435643564,
+      "prepaid_rate": 1.0,
+      "n_requests": 202,
+      "historical_weight": 1.0
+    },
+    "L|M|L|0|1": {
+      "cr": 0.4,
+      "prepaid_rate": 1.0,
+      "n_requests": 175,
+      "historical_weight": 1.0
+    },
+    "L|M|L|1|0": {
+      "cr": 0.42857142857142855,
+      "prepaid_rate": 1.0,
+      "n_requests": 168,
+      "historical_weight": 1.0
+    },
+    "L|M|L|1|1": {
+      "cr": 0.3624161073825503,
+      "prepaid_rate": 1.0,
+      "n_requests": 149,
+      "historical_weight": 1.0
+    },
+    "L|M|L|control|control": {
+      "cr": 0.29896907216494845,
+      "prepaid_rate": 1.0,
+      "n_requests": 194,
+      "historical_weight": 1.0
+    },
+    "L|M|M|0|0": {
+      "cr": 0.12121212121212122,
+      "prepaid_rate": 1.0,
+      "n_requests": 66,
+      "historical_weight": 1.0
+    },
+    "L|M|M|0|1": {
+      "cr": 0.19444444444444445,
+      "prepaid_rate": 1.0,
+      "n_requests": 72,
+      "historical_weight": 1.0
+    },
+    "L|M|M|1|0": {
+      "cr": 0.2878787878787879,
+      "prepaid_rate": 1.0,
+      "n_requests": 66,
+      "historical_weight": 1.0
+    },
+    "L|M|M|1|1": {
+      "cr": 0.1232876712328767,
+      "prepaid_rate": 1.0,
+      "n_requests": 73,
+      "historical_weight": 1.0
+    },
+    "L|M|M|control|control": {
+      "cr": 0.2714285714285714,
+      "prepaid_rate": 1.0,
+      "n_requests": 70,
+      "historical_weight": 1.0
+    },
+    "M|H|H|0|0": {
+      "cr": 0.2,
+      "prepaid_rate": 1.0,
+      "n_requests": 5,
+      "historical_weight": 1.0
+    },
+    "M|H|H|0|1": {
+      "cr": 0.2,
+      "prepaid_rate": 1.0,
+      "n_requests": 5,
+      "historical_weight": 1.0
+    },
+    "M|H|H|1|0": {
+      "cr": 0.3333333333333333,
+      "prepaid_rate": 1.0,
+      "n_requests": 3,
+      "historical_weight": 1.0
+    },
+    "M|H|H|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9986206896551724,
+      "n_requests": 2,
+      "historical_weight": 1.0
+    },
+    "M|H|H|control|control": {
+      "cr": 0.25,
+      "prepaid_rate": 1.0,
+      "n_requests": 4,
+      "historical_weight": 1.0
+    },
+    "M|H|L|0|0": {
+      "cr": 0.5267857142857143,
+      "prepaid_rate": 0.9943502824858758,
+      "n_requests": 336,
+      "historical_weight": 1.0
+    },
+    "M|H|L|0|1": {
+      "cr": 0.47023809523809523,
+      "prepaid_rate": 1.0,
+      "n_requests": 336,
+      "historical_weight": 1.0
+    },
+    "M|H|L|1|0": {
+      "cr": 0.42033898305084744,
+      "prepaid_rate": 0.9919354838709677,
+      "n_requests": 295,
+      "historical_weight": 1.0
+    },
+    "M|H|L|1|1": {
+      "cr": 0.4398826979472141,
+      "prepaid_rate": 1.0,
+      "n_requests": 341,
+      "historical_weight": 1.0
+    },
+    "M|H|L|control|control": {
+      "cr": 0.4603658536585366,
+      "prepaid_rate": 0.9933774834437086,
+      "n_requests": 328,
+      "historical_weight": 1.0
+    },
+    "M|H|M|0|0": {
+      "cr": 0.3548387096774194,
+      "prepaid_rate": 1.0,
+      "n_requests": 31,
+      "historical_weight": 1.0
+    },
+    "M|H|M|0|1": {
+      "cr": 0.19642857142857142,
+      "prepaid_rate": 0.9090909090909091,
+      "n_requests": 56,
+      "historical_weight": 1.0
+    },
+    "M|H|M|1|0": {
+      "cr": 0.2926829268292683,
+      "prepaid_rate": 1.0,
+      "n_requests": 41,
+      "historical_weight": 1.0
+    },
+    "M|H|M|1|1": {
+      "cr": 0.20930232558139536,
+      "prepaid_rate": 1.0,
+      "n_requests": 43,
+      "historical_weight": 1.0
+    },
+    "M|H|M|control|control": {
+      "cr": 0.36585365853658536,
+      "prepaid_rate": 1.0,
+      "n_requests": 41,
+      "historical_weight": 1.0
+    },
+    "M|L|H|0|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9932381667918858,
+      "n_requests": 37,
+      "historical_weight": 1.0
+    },
+    "M|L|H|0|1": {
+      "cr": 0.019230769230769232,
+      "prepaid_rate": 1.0,
+      "n_requests": 52,
+      "historical_weight": 1.0
+    },
+    "M|L|H|1|0": {
+      "cr": 0.06976744186046512,
+      "prepaid_rate": 1.0,
+      "n_requests": 43,
+      "historical_weight": 1.0
+    },
+    "M|L|H|1|1": {
+      "cr": 0.11904761904761904,
+      "prepaid_rate": 1.0,
+      "n_requests": 42,
+      "historical_weight": 1.0
+    },
+    "M|L|H|control|control": {
+      "cr": 0.045454545454545456,
+      "prepaid_rate": 1.0,
+      "n_requests": 44,
+      "historical_weight": 1.0
+    },
+    "M|L|L|0|0": {
+      "cr": 0.3582089552238806,
+      "prepaid_rate": 1.0,
+      "n_requests": 201,
+      "historical_weight": 1.0
+    },
+    "M|L|L|0|1": {
+      "cr": 0.2995169082125604,
+      "prepaid_rate": 1.0,
+      "n_requests": 207,
+      "historical_weight": 1.0
+    },
+    "M|L|L|1|0": {
+      "cr": 0.3417085427135678,
+      "prepaid_rate": 1.0,
+      "n_requests": 199,
+      "historical_weight": 1.0
+    },
+    "M|L|L|1|1": {
+      "cr": 0.3121951219512195,
+      "prepaid_rate": 1.0,
+      "n_requests": 205,
+      "historical_weight": 1.0
+    },
+    "M|L|L|control|control": {
+      "cr": 0.26666666666666666,
+      "prepaid_rate": 1.0,
+      "n_requests": 210,
+      "historical_weight": 1.0
+    },
+    "M|L|M|0|0": {
+      "cr": 0.22818791946308725,
+      "prepaid_rate": 1.0,
+      "n_requests": 149,
+      "historical_weight": 1.0
+    },
+    "M|L|M|0|1": {
+      "cr": 0.23129251700680273,
+      "prepaid_rate": 1.0,
+      "n_requests": 147,
+      "historical_weight": 1.0
+    },
+    "M|L|M|1|0": {
+      "cr": 0.14285714285714285,
+      "prepaid_rate": 1.0,
+      "n_requests": 154,
+      "historical_weight": 1.0
+    },
+    "M|L|M|1|1": {
+      "cr": 0.24087591240875914,
+      "prepaid_rate": 1.0,
+      "n_requests": 137,
+      "historical_weight": 1.0
+    },
+    "M|L|M|control|control": {
+      "cr": 0.21951219512195122,
+      "prepaid_rate": 1.0,
+      "n_requests": 164,
+      "historical_weight": 1.0
+    },
+    "M|M|H|0|0": {
+      "cr": 0.2,
+      "prepaid_rate": 1.0,
+      "n_requests": 15,
+      "historical_weight": 1.0
+    },
+    "M|M|H|0|1": {
+      "cr": 0.13333333333333333,
+      "prepaid_rate": 1.0,
+      "n_requests": 15,
+      "historical_weight": 1.0
+    },
+    "M|M|H|1|0": {
+      "cr": 0.1875,
+      "prepaid_rate": 1.0,
+      "n_requests": 16,
+      "historical_weight": 1.0
+    },
+    "M|M|H|1|1": {
+      "cr": 0.07692307692307693,
+      "prepaid_rate": 1.0,
+      "n_requests": 13,
+      "historical_weight": 1.0
+    },
+    "M|M|H|control|control": {
+      "cr": 0.07692307692307693,
+      "prepaid_rate": 1.0,
+      "n_requests": 13,
+      "historical_weight": 1.0
+    },
+    "M|M|L|0|0": {
+      "cr": 0.32231404958677684,
+      "prepaid_rate": 1.0,
+      "n_requests": 242,
+      "historical_weight": 1.0
+    },
+    "M|M|L|0|1": {
+      "cr": 0.45038167938931295,
+      "prepaid_rate": 1.0,
+      "n_requests": 262,
+      "historical_weight": 1.0
+    },
+    "M|M|L|1|0": {
+      "cr": 0.49034749034749037,
+      "prepaid_rate": 0.9921259842519685,
+      "n_requests": 259,
+      "historical_weight": 1.0
+    },
+    "M|M|L|1|1": {
+      "cr": 0.42083333333333334,
+      "prepaid_rate": 1.0,
+      "n_requests": 240,
+      "historical_weight": 1.0
+    },
+    "M|M|L|control|control": {
+      "cr": 0.3793103448275862,
+      "prepaid_rate": 1.0,
+      "n_requests": 203,
+      "historical_weight": 1.0
+    },
+    "M|M|M|0|0": {
+      "cr": 0.2441860465116279,
+      "prepaid_rate": 1.0,
+      "n_requests": 86,
+      "historical_weight": 1.0
+    },
+    "M|M|M|0|1": {
+      "cr": 0.26506024096385544,
+      "prepaid_rate": 0.9545454545454546,
+      "n_requests": 83,
+      "historical_weight": 1.0
+    },
+    "M|M|M|1|0": {
+      "cr": 0.20833333333333334,
+      "prepaid_rate": 1.0,
+      "n_requests": 96,
+      "historical_weight": 1.0
+    },
+    "M|M|M|1|1": {
+      "cr": 0.25925925925925924,
+      "prepaid_rate": 1.0,
+      "n_requests": 81,
+      "historical_weight": 1.0
+    },
+    "M|M|M|control|control": {
+      "cr": 0.22535211267605634,
+      "prepaid_rate": 1.0,
+      "n_requests": 71,
+      "historical_weight": 1.0
+    }
+  },
+  "merchant_wide_action_truth": {
+    "0|0": {
+      "cr": 0.25532323038557453,
+      "prepaid_rate": 0.9932381667918858
+    },
+    "0|1": {
+      "cr": 0.25425925925925924,
+      "prepaid_rate": 0.9934450109249818
+    },
+    "1|0": {
+      "cr": 0.25169197000182914,
+      "prepaid_rate": 0.9963662790697675
+    },
+    "1|1": {
+      "cr": 0.2606975907946782,
+      "prepaid_rate": 0.9986206896551724
+    },
+    "control|control": {
+      "cr": 0.24552257630538973,
+      "prepaid_rate": 0.9955479452054794
+    }
+  },
+  "provenance": {
+    "fit_timestamp": "2026-05-07T11:23:42.829918",
+    "signals_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/signals.csv",
+    "experiment_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/experiment.csv",
+    "prior_strength": 0.0,
+    "overlap_start": "2026-03-17",
+    "overlap_end": "2026-03-30",
+    "n_overlap_days": 14,
+    "n_arms_per_cell": 5,
+    "experiment_end_date": "2026-03-31",
+    "fitted_from_history": true,
+    "empirical_daily_total": [
+      7682,
+      7874,
+      7285,
+      5891,
+      7703,
+      7336,
+      5957,
+      6004,
+      6443,
+      5192,
+      4298,
+      5964,
+      7080,
+      5545
+    ],
+    "empirical_daily_signal_population_rate": [
+      0.4820359281437126,
+      0.5374650749301498,
+      0.518188057652711,
+      0.5077236462400272,
+      0.5605608204595612,
+      0.523854961832061,
+      0.5210676515024341,
+      0.49716855429713525,
+      0.5016296756169486,
+      0.5113636363636364,
+      0.5144253140995813,
+      0.5315224681421864,
+      0.5612994350282486,
+      0.5309287646528404
+    ],
+    "empirical_daily_eligible_rate": [
+      0.27734269511207127,
+      0.7632325141776938,
+      0.7218543046357616,
+      0.7549314610498161,
+      0.7973598888374247,
+      0.6882643767889669,
+      0.6678479381443299,
+      0.6103852596314908,
+      0.6816212871287128,
+      0.6097928436911487,
+      0.5933966530981456,
+      0.7574132492113564,
+      0.7546552591847006,
+      0.6229619565217391
+    ],
+    "empirical_daily_cr": [
+      0.26484907497565724,
+      0.26222910216718265,
+      0.25211009174311927,
+      0.245792736935341,
+      0.26808016264885276,
+      0.24045368620037808,
+      0.24698504582730343,
+      0.26180021953896815,
+      0.22650930549251022,
+      0.2655960469425571,
+      0.2629573170731707,
+      0.21574344023323616,
+      0.24341447149049683,
+      0.2688113413304253
+    ],
+    "empirical_aggregate_cr": 0.25197554793499327,
+    "empirical_aggregate_prepaid_rate": 0.9955029585798817
+  }
+}

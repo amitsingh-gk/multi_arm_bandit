@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual envs
+venv/
+.venv/
+env/
+ENV/
+
+# Editors / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project-specific outputs
+mab_optimizer.log
+*.log
+runs/
+
+# Worktrees (project-local)
+.worktrees/
+worktrees/
+
+# Local tool state
+.claude/
+.superpowers/

@@ -1,0 +1,157 @@
+{
+  "columns": [
+    {
+      "field": "S1",
+      "title": "S1",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 73
+    },
+    {
+      "field": "S2",
+      "title": "S2",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 75
+    },
+    {
+      "field": "S3",
+      "title": "S3",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 75
+    },
+    {
+      "field": "cell_total_requests",
+      "title": "cell_total_requests",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 181
+    },
+    {
+      "field": "cell_total_orders",
+      "title": "cell_total_orders",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 166
+    },
+    {
+      "field": "cell_min_arm_orders",
+      "title": "cell_min_arm_orders",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 193
+    },
+    {
+      "field": "qualifying_arm_count",
+      "title": "qualifying_arm_count",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 198
+    },
+    {
+      "field": "projection_source",
+      "title": "projection_source",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 174
+    },
+    {
+      "field": "baseline_winner_cr",
+      "title": "baseline_winner_cr",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 181
+    },
+    {
+      "field": "baseline_winner_orders",
+      "title": "baseline_winner_orders",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "number",
+      "headerSort": true,
+      "width": 210
+    },
+    {
+      "field": "V0_baseline",
+      "title": "V0_baseline",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 137
+    },
+    {
+      "field": "V1_diff2",
+      "title": "V1_diff2",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 114
+    },
+    {
+      "field": "V2_diff4",
+      "title": "V2_diff4",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 114
+    },
+    {
+      "field": "V3_diff6",
+      "title": "V3_diff6",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 114
+    },
+    {
+      "field": "V4_diff8",
+      "title": "V4_diff8",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 114
+    },
+    {
+      "field": "V5_diff10",
+      "title": "V5_diff10",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 119
+    },
+    {
+      "field": "flipped_in",
+      "title": "flipped_in",
+      "minWidth": 40,
+      "resizable": true,
+      "sorter": "string",
+      "headerSort": true,
+      "width": 300
+    }
+  ]
+}
