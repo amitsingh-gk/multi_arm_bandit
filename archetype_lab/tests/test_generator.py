@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from shared.archetype_schema import Archetype
-from simulator.fitting import fit_archetype
-from simulator.generator import (
+from archetype_lab.fitting import fit_archetype
+from archetype_lab.generator import (
     sample_daily_volumes,
     sample_cell_counts,
     allocate_actions,

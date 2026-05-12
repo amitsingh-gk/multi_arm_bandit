@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 
 from shared.archetype_schema import Archetype, SignalActionTruth, NormalParams
-from simulator.fitting import fit_archetype
+from archetype_lab.fitting import fit_archetype
+from archetype_lab.variants import make_variant
+# simulator.runner is still in simulator/ in Phase 2; moves to evaluation/runner in Phase 3.
 from simulator.runner import run_simulation
-from simulator.variants import make_variant
 
 
 @pytest.fixture(scope="module")

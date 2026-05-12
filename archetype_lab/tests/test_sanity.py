@@ -10,7 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from simulator.fitting import fit_archetype
+from archetype_lab.fitting import fit_archetype
+# simulator.runner is still in simulator/ in Phase 2; moves to evaluation/runner in Phase 3.
 from simulator.runner import run_simulation
 
 

@@ -1,5 +1,5 @@
 import pandas as pd
-from simulator.fitting import (
+from archetype_lab.fitting import (
     overlap_dates,
     fit_daily_totals,
     fit_funnel_rates,
