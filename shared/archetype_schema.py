@@ -3,6 +3,8 @@ from typing import Any, Dict, List, Tuple, Union
 import json
 from pathlib import Path
 
+ARCHETYPE_SCHEMA_VERSION = "1.0"
+
 Cell = Tuple[str, str, str]                      # e.g. ("L", "L", "M")
 ActionToken = Union[int, str]                    # 0, 1, or "control"
 Action = Tuple[ActionToken, ActionToken]         # e.g. (1, 0) or ("control", "control")
@@ -64,6 +66,7 @@ def _decode_signal_action_key(s: str) -> Tuple[Cell, Action]:
 class _ArchetypeMixin:
     def to_json(self: "Archetype", path: Path) -> None:
         payload = {
+            "schema_version": self.schema_version,
             "merchant_id": self.merchant_id,
             "merchant_name": self.merchant_name,
             "flag_meanings": dict(self.flag_meanings),
@@ -91,6 +94,7 @@ class _ArchetypeMixin:
     def from_json(cls, path: Path) -> "Archetype":
         d = json.loads(Path(path).read_text())
         return cls(
+            schema_version=d.get("schema_version", "1.0"),
             merchant_id=d["merchant_id"],
             merchant_name=d["merchant_name"],
             flag_meanings=d.get("flag_meanings", {}),
@@ -145,6 +149,7 @@ class Archetype(_ArchetypeMixin):
     signal_action_truth: Dict[Tuple[Cell, Action], SignalActionTruth]
     merchant_wide_action_truth: Dict[Action, ActionTruth]
     provenance: Dict[str, Any] = field(default_factory=dict)
+    schema_version: str = ARCHETYPE_SCHEMA_VERSION
 
     def fidelity_summary(self) -> Dict[str, float]:
         """How much of this archetype's signal-action grid is grounded in real data.
