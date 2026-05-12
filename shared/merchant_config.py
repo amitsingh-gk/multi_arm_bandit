@@ -53,19 +53,34 @@ class MerchantConfig:
 
     @property
     def archetype_path(self) -> Path:
-        return self.merchant_dir.parent.parent / "archetypes" / f"{self.merchant_dir.name.lower()}.json"
+        """Resolves to the merchant's default 'base' archetype.
+
+        Callers wanting non-default archetypes (e.g. 'base_no_shrinkage') should
+        call shared.paths.archetype_path(repo, merchant, name) directly.
+        """
+        return self.merchant_dir.parent.parent / "archetypes" / self.merchant_dir.name.lower() / "base.json"
 
     @property
     def variants_dir(self) -> Path:
-        return self.merchant_dir.parent.parent / "archetypes" / "variants" / self.merchant_dir.name.lower()
+        """Resolves to archetypes/<merchant>/variants/ (new per-merchant layout)."""
+        return self.merchant_dir.parent.parent / "archetypes" / self.merchant_dir.name.lower() / "variants"
 
     @property
     def runs_dir(self) -> Path:
-        return self.merchant_dir.parent.parent / "runs" / self.merchant_dir.name.lower()
+        """Resolves to runs/<merchant>/base/baseline/.
+
+        The historical pattern `cfg.runs_dir / <ts>` continues to work and now
+        writes to the new layout's baseline subtree.
+        """
+        return self.merchant_dir.parent.parent / "runs" / self.merchant_dir.name.lower() / "base" / "baseline"
 
     @property
     def variant_runs_dir(self) -> Path:
-        return self.merchant_dir.parent.parent / "runs" / "variants" / self.merchant_dir.name.lower()
+        """Resolves to runs/<merchant>/variants/.
+
+        Callers append `<variant_name>/<kind>/<ts>` to produce the full run dir.
+        """
+        return self.merchant_dir.parent.parent / "runs" / self.merchant_dir.name.lower() / "variants"
 
 
 def _resolve_merchant_dir(merchant: str, repo_root: Path) -> Path:
