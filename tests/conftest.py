@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT.parent / "MAB_prod"))
 
-from simulator import load_merchant_config
+from shared.merchant_config import load_merchant_config
 
 
 @pytest.fixture(scope="session")

@@ -12,7 +12,7 @@ from shared.archetype_schema import (
 )
 from .fitting import fit_archetype
 from .generator import SimulatorGenerator
-from .merchant_config import MerchantConfig, V1Config, load_merchant_config
+from shared.merchant_config import MerchantConfig, V1Config, load_merchant_config
 from .runner import run_simulation
 from .variants import make_variant
 
