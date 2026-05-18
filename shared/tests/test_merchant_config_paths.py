@@ -1,8 +1,8 @@
 """Tests that MerchantConfig path properties return the NEW layout
 post-Phase-2 migration:
 
-  archetype_path     -> archetypes/<merchant>/base.json
-  variants_dir       -> archetypes/<merchant>/variants/
+  archetype_path     -> archetype_lab/archetypes/<merchant>/base.json
+  variants_dir       -> archetype_lab/archetypes/<merchant>/variants/
   runs_dir           -> runs/<merchant>/base/baseline/
   variant_runs_dir   -> runs/<merchant>/variants/
 
@@ -29,12 +29,12 @@ def _cfg(repo_root: Path) -> MerchantConfig:
 
 def test_archetype_path_uses_base_under_per_merchant_subdir(tmp_path: Path):
     cfg = _cfg(tmp_path)
-    assert cfg.archetype_path == tmp_path / "archetypes" / "tmc" / "base.json"
+    assert cfg.archetype_path == tmp_path / "archetype_lab" / "archetypes" / "tmc" / "base.json"
 
 
 def test_variants_dir_under_per_merchant_subdir(tmp_path: Path):
     cfg = _cfg(tmp_path)
-    assert cfg.variants_dir == tmp_path / "archetypes" / "tmc" / "variants"
+    assert cfg.variants_dir == tmp_path / "archetype_lab" / "archetypes" / "tmc" / "variants"
 
 
 def test_runs_dir_uses_base_baseline(tmp_path: Path):

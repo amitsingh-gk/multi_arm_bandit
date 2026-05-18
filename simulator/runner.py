@@ -131,9 +131,9 @@ def _refresh_sp_alias(state: Dict[str, Any]) -> None:
 
 def run_simulation(
     archetype: Archetype,
-    max_days: int,
-    seed: int,
-    spg_path: Path,
+    max_days: Optional[int] = None,
+    seed: int = 42,
+    spg_path: Path = None,
     optimizing_threshold: float = 0.01,    # prod TMC = 1pp
     sufficing_threshold: float = 0.015,    # prod TMC = 1.5pp
     control_population_percentage: float = 0.2,
@@ -141,8 +141,16 @@ def run_simulation(
     optimizing_metric: str = "conversion_rate",
     sufficing_metric: str = "prepaid",
     rule: Optional[ConvergenceRule] = None,
+    safety_cap_days: int = 2000,
+    eval_horizon: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Run the simulator + V1 for max_days, returning final state + audit log.
+    """Run the simulator + V1 until V1 reports status='completed', returning final state + audit.
+
+    `max_days=None` (default) means run to natural completion — the loop only exits
+    when every signal cell has converged or been force-terminated. `safety_cap_days`
+    (default 2000) is the hard ceiling protecting against runaway: if the experiment
+    has not completed by then, the loop exits with status='in_progress'. Pass an
+    explicit `max_days=N` to cap shorter (e.g., for tests).
 
     `spg_path` is the per-merchant Day-1 SPG csv. flag_meanings is read from
     `archetype.flag_meanings` so the merchant's labels propagate into V1 state.
@@ -152,6 +160,9 @@ def run_simulation(
     enough cells to flip `state['status']` to 'completed', the loop exits the
     same way a natural V1 convergence would.
     """
+    if spg_path is None:
+        raise TypeError("run_simulation requires spg_path (the merchant's SPG csv)")
+    effective_cap = int(max_days) if max_days is not None else int(safety_cap_days)
     rng = np.random.default_rng(seed)
     spg = load_prod_spg_grid(Path(spg_path), control_population_percentage)
 
@@ -175,9 +186,10 @@ def run_simulation(
     metrics_history: List[pd.DataFrame] = []
     status = "in_progress"
     days_run = 0
+    termination_day: Optional[int] = None  # first day V1 status flipped to 'completed'
     day1_sp = state["grid"]["sp"].to_numpy().copy()
 
-    for d in range(1, max_days + 1):
+    for d in range(1, effective_cap + 1):
         # Snapshot SP and population_percentage as they stood when this day's traffic
         # was allocated, BEFORE V1's update_arm mutates them. This is what an external
         # day-on-day report would record for the day.
@@ -234,7 +246,11 @@ def run_simulation(
         })
         days_run = d
         status = state.get("status", results.get("status", "in_progress"))
-        if status == "completed":
+        if status == "completed" and termination_day is None:
+            termination_day = d
+        # If eval_horizon is set, keep stepping past V1's `completed` so realized
+        # post-termination behavior is captured for a fixed-horizon comparison.
+        if status == "completed" and (eval_horizon is None or d >= eval_horizon):
             break
 
     return {
@@ -242,6 +258,7 @@ def run_simulation(
         "audit_log": audit,
         "metrics_history": metrics_history,
         "days_run": days_run,
+        "termination_day": termination_day,
         "status": status,
         "day1_sp": day1_sp,
     }

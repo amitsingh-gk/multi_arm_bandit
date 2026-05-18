@@ -6,15 +6,16 @@ Usage:
 
 Reads `data/<merchant>/variants_spec.json` (or --spec override). Each variant
 inherits the base merchant's volume/funnel/cell distribution and rebuilds only
-signal_action_truth from a (winner_per_cell, lift_pp) spec. Writes outputs to
-`archetypes/variants/<merchant_lower>/<name>.json`.
+signal_action_truth by *swapping* CR + prepaid between the base's top-CR arm
+and the spec winner in cells where they differ. Writes outputs to
+`archetype_lab/archetypes/<merchant_lower>/variants/<name>.json`.
 
 Spec format (data/<merchant>/variants_spec.json):
 
     {
       "variants": [
-        {"name": "uniform_winner_11_lift_2pp", "winner": [1, 1], "lift_pp": 0.02},
-        {"name": "mixed_pattern", "winners": {"L,L,L": [0, 1], "*": [1, 0]}, "lift_pp": 0.03}
+        {"name": "uniform_winner_11", "winner": [1, 1]},
+        {"name": "mixed_pattern", "winners": {"L,L,L": [0, 1], "*": [1, 0]}}
       ]
     }
 
@@ -127,7 +128,6 @@ def main() -> None:
             raise SystemExit(f"duplicate variant name {name!r} in {spec_path}")
         seen_names.add(name)
 
-        lift_pp = float(entry.get("lift_pp", 0.0))
         winner_per_cell = _build_winner_per_cell(entry, base)
 
         out_path = variant_archetype_path(REPO, args.merchant, name)
@@ -136,16 +136,17 @@ def main() -> None:
             print(f"  SKIP {name}: {out_path} exists (use --force to overwrite)")
             continue
 
-        v = make_variant(base, winner_per_cell, lift_pp=lift_pp)
+        v = make_variant(base, winner_per_cell)
         v.to_json(out_path)
 
+        n_flipped = int(v.provenance.get("variant_n_flipped_cells", 0))
         unique_winners = set(winner_per_cell.values())
         winner_desc = (
             f"uniform={next(iter(unique_winners))}"
             if len(unique_winners) == 1
             else f"{len(unique_winners)} distinct winners across {len(winner_per_cell)} cells"
         )
-        print(f"  WROTE {out_path.name}  (lift={lift_pp:.4f}, {winner_desc})")
+        print(f"  WROTE {out_path.name}  (flipped={n_flipped}, {winner_desc})")
 
     print()
     print(f"done. {len(seen_names)} variant(s) processed.")

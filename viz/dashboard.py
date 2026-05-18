@@ -1,0 +1,813 @@
+"""Single curated dashboard for one merchant — the only HTML page that matters.
+
+Four sections, each one chart or two. Designed to be walked through with a
+non-technical reader without explaining 30 cards.
+
+  1. Archetype Fidelity         — does synthetic data look like the real merchant?
+  2. Simulation vs Production   — does V1 on simulated data make the same decisions
+                                  it made on real data?
+  3a. Convergence Similarity    — per signal-combination cell, do the strategies
+                                  agree on the winner across variants?
+  3b. Performance vs V1         — projected ΔCR_pp per (rule × variant), plus
+                                  mean days to converge.
+
+Writes:
+  runs/<m_lower>/dashboard.html                              — stable path
+  runs/<m_lower>/dashboards/<date>_run_<NN>/dashboard.html   — timestamped archive
+
+Both files have identical contents.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+import plotly.graph_objects as go
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from shared.archetype_schema import Archetype  # noqa: E402
+from shared.merchant_config import load_merchant_config  # noqa: E402
+from shared.paths import RUN_NAME_PATTERN, archetype_path, next_run_name  # noqa: E402
+from viz._chart_utils import (  # noqa: E402
+    CELLS_27,
+    figure_to_html_chunk,
+    headline_block,
+    heatmap_27cells,
+    wrap_html,
+)
+
+
+STRATEGIES = ["baseline", "hard_stop", "hard_stop_15d", "hard_stop_7d", "hard_stop_3d", "traffic_convergence", "long_tail_projection"]
+RULES_ONLY = STRATEGIES[1:]
+# In Section 3a, rule cells are colored match/mismatch vs the baseline winner.
+# The baseline column itself is shown as a neutral reference (no match coloring).
+SIM_REFERENCE_COLS = RULES_ONLY
+
+
+# ---------- data loaders ----------
+
+def _latest_run_dir(parent: Path) -> Optional[Path]:
+    if not parent.exists():
+        return None
+    cands = sorted(p for p in parent.iterdir() if p.is_dir() and RUN_NAME_PATTERN.match(p.name))
+    return cands[-1] if cands else None
+
+
+def _latest_summary_csv(summary_root: Path, filename: str) -> Optional[Path]:
+    if not summary_root.exists():
+        return None
+    cands = sorted(
+        p / filename for p in summary_root.iterdir()
+        if p.is_dir() and RUN_NAME_PATTERN.match(p.name) and (p / filename).exists()
+    )
+    return cands[-1] if cands else None
+
+
+# ---------- section 1: archetype fidelity ----------
+
+def _daily_volume_chart(archetype: Archetype, baseline_run_dir: Optional[Path] = None) -> go.Figure:
+    """Empirical 14-day request volume + simulated baseline-run daily volume vs fitted Normal(μ, σ) band."""
+    empirical = archetype.provenance.get("empirical_daily_total") or []
+    mu = archetype.daily_total_requests.mean
+    sigma = archetype.daily_total_requests.std
+    emp_days = list(range(1, len(empirical) + 1))
+
+    simulated: List[float] = []
+    if baseline_run_dir is not None:
+        ds_path = baseline_run_dir / "daily_summary.csv"
+        if ds_path.exists():
+            ds = pd.read_csv(ds_path)
+            if "total" in ds.columns:
+                simulated = [float(v) for v in ds["total"].tolist()]
+    # Truncate sim to the empirical window so the eye is comparing the same N days.
+    if emp_days and simulated:
+        simulated = simulated[: len(emp_days)]
+    sim_days = list(range(1, len(simulated) + 1))
+
+    fig = go.Figure()
+    max_x = max(len(emp_days), len(sim_days), 1)
+    fig.add_hrect(
+        y0=mu - 2 * sigma, y1=mu + 2 * sigma,
+        line_width=0, fillcolor="rgba(31, 119, 180, 0.06)",
+        annotation_text="fitted μ ± 2σ (≈95% of draws)", annotation_position="top right",
+    )
+    fig.add_hrect(
+        y0=mu - sigma, y1=mu + sigma,
+        line_width=0, fillcolor="rgba(31, 119, 180, 0.12)",
+        annotation_text="fitted μ ± 1σ (≈68% of draws)", annotation_position="top left",
+    )
+    fig.add_hline(y=mu, line_dash="dot", line_color="#1f77b4",
+                  annotation_text=f"μ = {mu:.0f}", annotation_position="bottom left")
+    if emp_days:
+        fig.add_trace(go.Scatter(
+            x=emp_days, y=empirical,
+            mode="markers+lines",
+            marker=dict(size=8, color="#222"),
+            line=dict(width=1, color="#888"),
+            name="empirical (prod 14d)",
+            hovertemplate="day %{x}: %{y:.0f} requests<extra>empirical</extra>",
+        ))
+    if sim_days:
+        fig.add_trace(go.Scatter(
+            x=sim_days, y=simulated,
+            mode="lines",
+            line=dict(width=1.5, color="#d62728"),
+            name=f"simulated (first {len(sim_days)}d of baseline run)",
+            hovertemplate="day %{x}: %{y:.0f} requests<extra>simulated</extra>",
+        ))
+    fig.update_layout(
+        title="Daily request volume — empirical (dots) + simulated (red) vs fitted Normal band",
+        xaxis_title="day",
+        yaxis_title="requests",
+        margin=dict(l=50, r=20, t=50, b=40),
+        height=320,
+        showlegend=True,
+        legend=dict(orientation="h", yanchor="bottom", y=-0.25, xanchor="left", x=0),
+    )
+    return fig
+
+
+def _historical_weight_heatmap(archetype: Archetype) -> go.Figure:
+    """Per-cell mean historical_weight across the 5 arms. Green = grounded in real data."""
+    weight_by_cell: Dict[Tuple[str, str, str], float] = {}
+    counts: Dict[Tuple[str, str, str], int] = {}
+    for (cell, _action), truth in archetype.signal_action_truth.items():
+        weight_by_cell[cell] = weight_by_cell.get(cell, 0.0) + truth.historical_weight
+        counts[cell] = counts.get(cell, 0) + 1
+    for cell in weight_by_cell:
+        weight_by_cell[cell] /= max(counts[cell], 1)
+    text_by_cell = {c: f"{v:.2f}" for c, v in weight_by_cell.items()}
+    fig = heatmap_27cells(
+        values_by_cell=weight_by_cell,
+        title="Cell-level data backing — mean historical_weight across arms (1.0 = fully observed)",
+        cmid=0.5,
+        text_by_cell=text_by_cell,
+        z_label="historical_weight",
+    )
+    return fig
+
+
+def _archetype_section(archetype: Archetype, baseline_run_dir: Optional[Path] = None) -> Tuple[str, List[Tuple[str, str]]]:
+    fid = archetype.fidelity_summary()
+    headline = headline_block([
+        ("weighted fidelity", f"{fid['weighted_historical_fraction']:.1%}",
+         "pos" if fid["weighted_historical_fraction"] >= 0.8 else
+         "neg" if fid["weighted_historical_fraction"] < 0.5 else ""),
+        ("low-weight pairs", f"{fid['low_weight_pairs']}/{fid['n_signal_action_pairs']}", ""),
+        ("low-weight traffic share", f"{fid['low_weight_traffic_share']:.1%}", ""),
+        ("fitted from history",
+         "yes" if archetype.provenance.get("fitted_from_history", True) else "no", ""),
+    ])
+    sections = [
+        ("",
+         "<p>How well does our synthetic data resemble the real merchant? "
+         "<strong>Weighted fidelity</strong> is the request-weighted fraction of "
+         "(cell, arm) pairs grounded in real observations vs merchant-wide fallback. "
+         "If this drops below 80%, treat downstream conclusions with caution.</p>"),
+        ("Daily request volume — empirical, simulated, vs fitted",
+         figure_to_html_chunk(_daily_volume_chart(archetype, baseline_run_dir))),
+        ("Per-cell data backing",
+         "<p class='caption'>Green cells are grounded in real per-cell observations; red cells fall back to merchant-wide CR. Long-tail cells (low traffic share) tend to have less backing — keep that in mind when interpreting Sections 2 & 3.</p>"
+         + figure_to_html_chunk(_historical_weight_heatmap(archetype))),
+    ]
+    return headline, sections
+
+
+# ---------- section 2: sim vs prod ----------
+
+def _sim_vs_prod_heatmap(comparison_df: pd.DataFrame) -> go.Figure:
+    """27-cell heatmap of (CR_sim - CR_prod) in pp."""
+    per_cell = comparison_df[comparison_df["table"] == "per_cell"]
+    delta_by_cell: Dict[Tuple[str, str, str], float] = {}
+    text_by_cell: Dict[Tuple[str, str, str], str] = {}
+    for _, row in per_cell.iterrows():
+        cell = (str(row["S1"]), str(row["S2"]), str(row["S3"]))
+        delta = float(row["CR_delta"])
+        delta_by_cell[cell] = delta * 100  # pp
+        text_by_cell[cell] = f"{delta * 100:+.2f}pp"
+    return heatmap_27cells(
+        values_by_cell=delta_by_cell,
+        title="ΔCR per cell — sim minus prod (pp). Center band = ±0",
+        cmid=0.0,
+        text_by_cell=text_by_cell,
+        z_label="ΔCR (pp)",
+    )
+
+
+def _decision_parity_summary(comparison_df: pd.DataFrame) -> Dict[str, Any]:
+    dp = comparison_df[comparison_df["table"] == "decision_parity"]
+    if dp.empty:
+        return {"both_converged": 0, "state_match": 0, "winner_match": 0, "n_total": 0}
+    n_total = len(dp)
+    both_converged = int(((dp["prod_state"] != "in_progress") & (dp["sim_state"] != "in_progress")).sum())
+    both_idx = dp[(dp["prod_state"] != "in_progress") & (dp["sim_state"] != "in_progress")]
+    state_match = int((both_idx["state_match"].astype(str).str.lower() == "true").sum()) if len(both_idx) else 0
+    winner_match = int((both_idx["winner_match"].astype(str).str.lower() == "true").sum()) if len(both_idx) else 0
+    return {
+        "both_converged": both_converged,
+        "state_match": state_match,
+        "winner_match": winner_match,
+        "n_total": n_total,
+    }
+
+
+def _simulation_section(baseline_run_dir: Path) -> Tuple[str, List[Tuple[str, str]]]:
+    comp_path = baseline_run_dir / "comparison_to_prod.csv"
+    if not comp_path.exists():
+        empty_headline = headline_block([("status", "no comparison_to_prod.csv", "neg")])
+        return empty_headline, [("", f"<p><em>{comp_path} missing.</em></p>")]
+
+    df = pd.read_csv(comp_path)
+    overall = df[df["table"] == "overall"]
+    overall_pass = bool(overall["pass"].all())
+    cr_row = overall[overall["metric"] == "aggregate_CR"].iloc[0] if len(overall) else None
+    prep_row = overall[overall["metric"] == "aggregate_Prepaid_rate"].iloc[0] if len(overall) else None
+    ctrl_row = overall[overall["metric"] == "control_traffic_share"].iloc[0] if len(overall) else None
+    cr_delta_pp = float(cr_row["delta"]) * 100 if cr_row is not None else 0.0
+    prep_delta_pp = float(prep_row["delta"]) * 100 if prep_row is not None else 0.0
+
+    parity = _decision_parity_summary(df)
+
+    badge_klass = "pos" if overall_pass else "neg"
+    headline = headline_block([
+        ("overall PASS", "YES" if overall_pass else "NO", badge_klass),
+        ("ΔCR (sim − prod)", f"{cr_delta_pp:+.3f}pp", "pos" if abs(cr_delta_pp) <= 2.0 else "neg"),
+        ("ΔPrepaid (sim − prod)", f"{prep_delta_pp:+.3f}pp", "pos" if abs(prep_delta_pp) <= 2.0 else "neg"),
+        ("cells converged in both", f"{parity['both_converged']}/{parity['n_total']}", ""),
+        ("winner match among both",
+         f"{parity['winner_match']}/{parity['both_converged']}" if parity['both_converged'] else "—",
+         ""),
+    ])
+
+    sections: List[Tuple[str, str]] = []
+    sections.append((
+        "",
+        "<p>Does V1 — running on our simulated TMC data — produce the same decisions it produced on real TMC data? "
+        "Aggregate fidelity (top numbers) tells us the simulated funnel matches; "
+        "<strong>decision parity</strong> tells us V1's per-cell decisions match. "
+        "The heatmap shows per-cell ΔCR — small everywhere is what we want.</p>"
+    ))
+    sections.append((
+        "ΔCR sim − prod, per cell",
+        figure_to_html_chunk(_sim_vs_prod_heatmap(df)),
+    ))
+    return headline, sections
+
+
+# ---------- section 3a: convergence similarity by cell ----------
+
+def _modal(values: List[str]) -> Tuple[str, int, int]:
+    """Most-frequent value + its count + total count. Ties broken by first-seen."""
+    if not values:
+        return ("—", 0, 0)
+    counts: Dict[str, int] = {}
+    for v in values:
+        counts[v] = counts.get(v, 0) + 1
+    best = max(counts.items(), key=lambda kv: kv[1])
+    return (best[0], best[1], len(values))
+
+
+def _is_truthy(v: Any) -> bool:
+    """Tolerant truthiness for boolean-ish CSV cells (True/False/true/1/0/yes/no)."""
+    if isinstance(v, bool):
+        return v
+    if pd.isna(v):
+        return False
+    s = str(v).strip().lower()
+    return s in {"true", "1", "yes", "y", "t"}
+
+
+def _per_variant_cell_table(sim_df: pd.DataFrame, variant: str) -> str:
+    """HTML table: 27 cells × (S1, S2, S3, baseline, 3 rules) for ONE variant.
+
+    The baseline column is shown as a neutral reference. Rule cells are colored
+    match/mismatch vs the baseline winner (not vs ground truth). If the
+    corresponding `<strategy>_projected` flag is True, a dagger (†) suffix marks
+    the cell and the `.projected` CSS class is applied (lighter / italic font).
+    """
+    sub = sim_df[sim_df["variant"] == variant].copy()
+    by_cell: Dict[Tuple[str, str, str], pd.Series] = {}
+    for _, row in sub.iterrows():
+        by_cell[(str(row["S1"]), str(row["S2"]), str(row["S3"]))] = row
+
+    # Similarity summary: for each rule, count matches / mismatches / in_progress
+    # / baseline-undecided (no comparison possible) against the baseline winner.
+    sim_counts: Dict[str, Dict[str, int]] = {
+        s: {"match": 0, "mismatch": 0, "inprog": 0, "no_ref": 0} for s in SIM_REFERENCE_COLS
+    }
+    n_cells_seen = 0
+    for cell in CELLS_27:
+        row = by_cell.get(cell)
+        if row is None:
+            continue
+        n_cells_seen += 1
+        base_w = str(row.get("baseline", "—"))
+        for strat in SIM_REFERENCE_COLS:
+            w = str(row.get(strat, "—"))
+            if w == "in_progress":
+                sim_counts[strat]["inprog"] += 1
+            elif base_w == "in_progress":
+                sim_counts[strat]["no_ref"] += 1
+            elif w == base_w:
+                sim_counts[strat]["match"] += 1
+            else:
+                sim_counts[strat]["mismatch"] += 1
+
+    rows_html: List[str] = []
+    for cell in CELLS_27:
+        row = by_cell.get(cell)
+        if row is None:
+            rows_html.append(
+                "<tr>"
+                f"<td>{cell[0]}</td><td>{cell[1]}</td><td>{cell[2]}</td>"
+                '<td class="ref">—</td>'
+                + "".join('<td class="inprog">—</td>' for _ in SIM_REFERENCE_COLS)
+                + "</tr>"
+            )
+            continue
+
+        baseline_winner = str(row.get("baseline", "—"))
+        baseline_projected = _is_truthy(row.get("baseline_projected", False))
+        baseline_display = baseline_winner
+        baseline_klass = "ref"
+        if baseline_winner == "in_progress":
+            baseline_klass = "inprog"
+        if baseline_projected:
+            baseline_klass += " projected"
+            baseline_display = f"{baseline_winner} <span class=\"dag\">&dagger;</span>"
+
+        cell_cells = [
+            f"<td>{cell[0]}</td><td>{cell[1]}</td><td>{cell[2]}</td>",
+            f'<td class="{baseline_klass}">{baseline_display}</td>',
+        ]
+        for strat in SIM_REFERENCE_COLS:
+            winner = str(row.get(strat, "—"))
+            projected = _is_truthy(row.get(f"{strat}_projected", False))
+            if winner == "in_progress":
+                klass = "inprog"
+            elif baseline_winner == "in_progress":
+                # Baseline didn't decide → rule's pick can't be match/mismatch vs it.
+                klass = "ref"
+            elif winner == baseline_winner:
+                klass = "match"
+            else:
+                klass = "mismatch"
+            if projected:
+                klass += " projected"
+                display = f"{winner} <span class=\"dag\">&dagger;</span>"
+            else:
+                display = winner
+            cell_cells.append(f'<td class="{klass}">{display}</td>')
+        rows_html.append("<tr>" + "".join(cell_cells) + "</tr>")
+
+    head = (
+        "<tr>"
+        "<th>S1</th><th>S2</th><th>S3</th>"
+        "<th>baseline (V1)</th>"
+        + "".join(f"<th>{s}</th>" for s in SIM_REFERENCE_COLS)
+        + "</tr>"
+    )
+    table = (
+        f'<table class="action-tbl"><thead>{head}</thead><tbody>'
+        + "".join(rows_html)
+        + "</tbody></table>"
+    )
+    # Build the similarity matrix: rows = rules, cols = match / mismatch /
+    # in_progress / baseline-undecided / similarity%. Shown directly under the
+    # variant heading so the eye can read it before scanning the 27-cell grid.
+    sim_head = (
+        "<tr>"
+        "<th>rule</th>"
+        "<th>match vs baseline</th>"
+        "<th>mismatch</th>"
+        "<th>rule in_progress</th>"
+        "<th>baseline undecided</th>"
+        "<th>similarity %</th>"
+        "</tr>"
+    )
+    sim_rows: List[str] = []
+    for strat in SIM_REFERENCE_COLS:
+        c = sim_counts[strat]
+        comparable = c["match"] + c["mismatch"]
+        pct = f"{(100 * c['match'] / comparable):.0f}%" if comparable else "—"
+        sim_rows.append(
+            "<tr>"
+            f"<td class='rule-name'>{strat}</td>"
+            f"<td class='match'>{c['match']}/{n_cells_seen}</td>"
+            f"<td class='mismatch'>{c['mismatch']}</td>"
+            f"<td class='inprog'>{c['inprog']}</td>"
+            f"<td class='inprog'>{c['no_ref']}</td>"
+            f"<td><strong>{pct}</strong></td>"
+            "</tr>"
+        )
+    sim_table = (
+        '<table class="sim-tbl"><thead>' + sim_head + "</thead><tbody>"
+        + "".join(sim_rows)
+        + "</tbody></table>"
+    )
+    return f'<h4 class="variant-h">{variant}</h4>' + sim_table + table
+
+
+def _per_variant_tables(sim_df: pd.DataFrame) -> str:
+    """Render one cell table per variant, stacked vertically, with a shared intro paragraph."""
+    intro = (
+        '<p class="caption">'
+        "Each row = one signal-combination cell. Each table = one variant. "
+        "The <strong>baseline (V1)</strong> column is the reference; each rule cell is colored vs it. "
+        '<span class="legend match">green</span> = rule agrees with baseline; '
+        '<span class="legend mismatch">red</span> = rule disagrees with baseline; '
+        '<span class="legend inprog">gray</span> = in_progress at run end (or baseline undecided, so no comparison). '
+        "A dagger (&dagger;) flag means the winner was projected (V1 didn't naturally converge in time)."
+        "</p>"
+    )
+    variants = sorted(sim_df["variant"].dropna().unique().tolist()) if len(sim_df) else []
+    if not variants:
+        return intro + '<p><em>No variants in convergence_similarity.csv.</em></p>'
+    return intro + "".join(_per_variant_cell_table(sim_df, v) for v in variants)
+
+
+def _similarity_section(sim_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str]]]:
+    n_variants = sim_df["variant"].nunique()
+    full_agree = int(sim_df["full_agreement"].sum()) if len(sim_df) else 0
+    total = len(sim_df) if len(sim_df) else 0
+
+    headline = headline_block([
+        ("variants compared", str(n_variants), ""),
+        ("full-agreement cells", f"{full_agree}/{total}", ""),
+    ])
+    sections = [
+        ("",
+         "<p>For each signal combination (one of 27 cells), what action did each convergence rule pick compared to V1 baseline? "
+         f"One table per variant ({n_variants} total). The baseline column is the reference; "
+         "rule cells turn green when they match the baseline pick and red when they diverge.</p>"),
+        ("",
+         _per_variant_tables(sim_df)),
+    ]
+    return headline, sections
+
+
+# ---------- section 3b: performance vs v1 ----------
+
+def _performance_heatmap(net_df: pd.DataFrame) -> go.Figure:
+    """3 rules × N variants, projected ΔCR_pp vs each variant's V1 baseline."""
+    rules = net_df[net_df["strategy"] != "baseline"]
+    variants = sorted(rules["variant"].unique())
+    pivot = rules.pivot(index="strategy", columns="variant", values="ΔCR_pp").reindex(
+        index=RULES_ONLY, columns=variants
+    )
+    z = pivot.values.tolist()
+    text = [[f"{v:+.3f}" if pd.notna(v) else "—" for v in row] for row in z]
+    fig = go.Figure(go.Heatmap(
+        z=z,
+        x=variants,
+        y=RULES_ONLY,
+        text=text,
+        texttemplate="%{text}",
+        colorscale="RdYlGn",
+        zmid=0.0,
+        hovertemplate="rule=%{y}<br>variant=%{x}<br>ΔCR=%{z:.3f}pp<extra></extra>",
+        colorbar=dict(title="ΔCR (pp)"),
+    ))
+    fig.update_layout(
+        title="Projected ΔCR_pp vs each variant's own V1 baseline (within-variant, steady-state)",
+        margin=dict(l=180, r=20, t=50, b=120),
+        xaxis=dict(tickangle=-30),
+        height=320,
+    )
+    return fig
+
+
+def _realized_dcr_heatmap(net_df: pd.DataFrame) -> go.Figure:
+    """3 rules × N variants, realized ΔCR_pp over the fixed eval horizon."""
+    rules = net_df[net_df["strategy"] != "baseline"]
+    variants = sorted(rules["variant"].unique())
+    pivot = rules.pivot(index="strategy", columns="variant", values="realized_ΔCR_pp").reindex(
+        index=RULES_ONLY, columns=variants
+    )
+    z = pivot.values.tolist()
+    text = [[f"{v:+.3f}" if pd.notna(v) else "—" for v in row] for row in z]
+    fig = go.Figure(go.Heatmap(
+        z=z,
+        x=variants,
+        y=RULES_ONLY,
+        text=text,
+        texttemplate="%{text}",
+        colorscale="RdYlGn",
+        zmid=0.0,
+        hovertemplate="rule=%{y}<br>variant=%{x}<br>realized ΔCR=%{z:.3f}pp<extra></extra>",
+        colorbar=dict(title="realized ΔCR (pp)"),
+    ))
+    fig.update_layout(
+        title="Realized ΔCR_pp over 60-day horizon (rule − baseline)",
+        margin=dict(l=180, r=20, t=50, b=120),
+        xaxis=dict(tickangle=-30),
+        height=320,
+    )
+    return fig
+
+
+def _regret_heatmap(net_df: pd.DataFrame) -> go.Figure:
+    """(All strategies including baseline) × N variants, regret_pp vs ground-truth winners.
+
+    Lower = better; baseline is included because its regret is informative (it shows
+    the cost of V1's default-to-control behavior on undecided cells).
+    """
+    variants = sorted(net_df["variant"].dropna().unique().tolist())
+    rows = STRATEGIES  # include baseline
+    pivot = net_df.pivot_table(
+        index="strategy", columns="variant", values="regret_pp", aggfunc="mean"
+    ).reindex(index=rows, columns=variants)
+    z = pivot.values.tolist()
+    text = [[f"{v:.3f}" if pd.notna(v) else "—" for v in row] for row in z]
+    fig = go.Figure(go.Heatmap(
+        z=z,
+        x=variants,
+        y=rows,
+        text=text,
+        texttemplate="%{text}",
+        colorscale="Reds",
+        zmin=0.0,
+        hovertemplate="strategy=%{y}<br>variant=%{x}<br>regret=%{z:.3f}pp<extra></extra>",
+        colorbar=dict(title="regret (pp)"),
+    ))
+    fig.update_layout(
+        title="Regret vs ground-truth winners (pp). Lower = better. "
+              "Sums per-cell (CR_GT − CR_picked) weighted by joint_cell_pmf.",
+        margin=dict(l=180, r=20, t=70, b=120),
+        xaxis=dict(tickangle=-30),
+        height=340,
+    )
+    return fig
+
+
+def _termination_series(net_df: pd.DataFrame) -> pd.Series:
+    """Per-strategy 'real termination day': from termination_day if present, falling
+    back to days_run. Keeps the time-to-terminate visual honest even though the
+    simulator now runs to a fixed 60d eval horizon for the realized-CR comparison."""
+    df = net_df.copy()
+    if "termination_day" in df.columns:
+        df["termination_day"] = df["termination_day"].fillna(df["days_run"])
+        return df.groupby("strategy")["termination_day"].mean()
+    return df.groupby("strategy")["days_run"].mean()
+
+
+def _days_chart(net_df: pd.DataFrame) -> go.Figure:
+    mean_days = _termination_series(net_df).reindex(STRATEGIES)
+    fig = go.Figure(go.Bar(
+        x=mean_days.index.tolist(),
+        y=mean_days.values.tolist(),
+        text=[f"{v:.1f}d" for v in mean_days.values],
+        textposition="outside",
+        marker_color=["#888"] + ["#1f77b4"] * (len(mean_days) - 1),
+        hovertemplate="%{x}: %{y:.1f} days<extra></extra>",
+    ))
+    fig.add_hline(
+        y=60.0, line_dash="dot", line_color="#aaa",
+        annotation_text="max-days cap (60)", annotation_position="top right",
+    )
+    fig.update_layout(
+        title="Mean days to terminate (across variants)",
+        yaxis_title="days",
+        margin=dict(l=50, r=20, t=50, b=80),
+        height=300,
+        xaxis=dict(tickangle=-20),
+    )
+    return fig
+
+
+def _performance_section(net_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str]]]:
+    rules_only = net_df[net_df["strategy"] != "baseline"]
+    if len(rules_only):
+        mean_dcr = rules_only.groupby("strategy")["ΔCR_pp"].mean()
+        best_strat = str(mean_dcr.idxmax())
+        best_value = float(mean_dcr.max())
+        klass = "pos" if best_value > 0 else "neg"
+        best_str = f"{best_value:+.3f}pp"
+    else:
+        best_strat = "—"
+        best_str = "—"
+        klass = ""
+
+    days_avg = _termination_series(net_df)
+    baseline_days = float(days_avg.get("baseline", float("nan")))
+    rule_days_min = float(days_avg.reindex(RULES_ONLY).min())
+    saved = baseline_days - rule_days_min if pd.notna(baseline_days) and pd.notna(rule_days_min) else float("nan")
+
+    have_regret = "regret_pp" in net_df.columns and net_df["regret_pp"].notna().any()
+    headline_items = [
+        ("best rule (mean ΔCR)", best_strat, ""),
+        ("best mean ΔCR_pp", best_str, klass),
+    ]
+    if have_regret and len(rules_only):
+        mean_regret = rules_only.groupby("strategy")["regret_pp"].mean()
+        if mean_regret.notna().any():
+            best_regret_strat = str(mean_regret.idxmin())
+            best_regret_value = float(mean_regret.min())
+            headline_items.append(
+                ("best rule (min mean regret)",
+                 f"{best_regret_strat} ({best_regret_value:.3f}pp)",
+                 "pos" if best_regret_value <= 0.5 else "")
+            )
+    headline_items.extend([
+        ("mean days V1 baseline", f"{baseline_days:.0f}" if pd.notna(baseline_days) else "—", ""),
+        ("days saved (best rule)", f"{saved:+.0f}" if pd.notna(saved) else "—",
+         "pos" if pd.notna(saved) and saved > 0 else ""),
+    ])
+    headline = headline_block(headline_items)
+
+    sections: List[Tuple[str, str]] = [
+        ("",
+         "<p>If we shipped each rule's recommended winner-per-cell tomorrow, what would expected CR be vs V1's baseline winners? "
+         "Heatmap rows = rules, columns = variants, color = ΔCR (pp). Bar chart = speed cost: how many days each strategy took before terminating. "
+         "<em>Note: ΔCR_pp above can be positive even when a rule picks wrong winners — because baseline's undecided cells default to control. "
+         "Regret (below) compares against the variant's true winner per cell and is non-negative by construction.</em></p>"),
+        ("ΔCR_pp vs V1 baseline (projected steady-state)",
+         figure_to_html_chunk(_performance_heatmap(net_df))),
+    ]
+    if "realized_ΔCR_pp" in net_df.columns and net_df["realized_ΔCR_pp"].notna().any():
+        sections.append((
+            "Realized ΔCR_pp over fixed horizon",
+            '<p class="caption">This is the honest apples-to-apples comparison: each rule simulated '
+            'for the same 60 days, with picks frozen post-termination. Counts the rule\'s full '
+            'exploration cost.</p>'
+            + figure_to_html_chunk(_realized_dcr_heatmap(net_df)),
+        ))
+    else:
+        sections.append((
+            "Realized ΔCR_pp over fixed horizon",
+            '<p class="caption">Realized ΔCR_pp not available in this net_outcome.csv. '
+            'Re-run <code>scripts/net_outcome.py --merchant TMC</code> after rerunning '
+            'variants with <code>--eval-horizon 60</code>.</p>',
+        ))
+    if have_regret:
+        sections.append((
+            "Regret vs ground-truth winners",
+            figure_to_html_chunk(_regret_heatmap(net_df)),
+        ))
+    else:
+        sections.append((
+            "Regret vs ground-truth winners",
+            '<p class="caption">Regret-vs-ground-truth not yet available — '
+            "run latest <code>scripts/net_outcome.py --merchant TMC</code>.</p>",
+        ))
+    sections.append((
+        "Time to terminate",
+        figure_to_html_chunk(_days_chart(net_df)),
+    ))
+    return headline, sections
+
+
+# ---------- assembly ----------
+
+_EXTRA_CSS = """
+.caption { font-size: 12.5px; color: #555; margin: 4px 0 8px; }
+.section { background: #fff; padding: 20px 26px; margin: 20px 0; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.section-h1 { font-size: 19px; margin: 0 0 6px; color: #1f77b4; }
+.section-sub { font-size: 13px; color: #666; margin: 0 0 10px; }
+hr { border: none; border-top: 1px solid #eee; margin: 8px 0 4px; }
+p { line-height: 1.5; }
+strong { color: #222; }
+table.action-tbl { border-collapse: collapse; font-size: 12px; margin: 8px 0; width: auto; }
+table.action-tbl th, table.action-tbl td { border: 1px solid #ddd; padding: 4px 8px; text-align: center; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+table.action-tbl th { background: #f4f6f8; font-weight: 600; }
+table.action-tbl td.truth { background: #eef3fa; font-weight: 600; }
+table.action-tbl td.ref { background: #eef3fa; font-weight: 600; }
+table.action-tbl td.match { background: #d8f0d8; }
+table.action-tbl td.mismatch { background: #f7d4d4; }
+table.action-tbl td.inprog { background: #ececec; color: #777; }
+table.action-tbl td.projected { font-style: italic; opacity: 0.78; }
+table.action-tbl td.projected .dag { color: #b85c00; font-weight: 600; margin-left: 2px; }
+table.action-tbl .tag { color: #666; font-size: 10.5px; margin-left: 3px; }
+h4.variant-h { font-size: 13.5px; margin: 18px 0 4px; color: #333; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+table.sim-tbl { border-collapse: collapse; font-size: 11.5px; margin: 4px 0 10px; }
+table.sim-tbl th, table.sim-tbl td { border: 1px solid #ddd; padding: 3px 8px; text-align: center; }
+table.sim-tbl th { background: #f4f6f8; font-weight: 600; }
+table.sim-tbl td.rule-name { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; text-align: left; background: #fafafa; }
+table.sim-tbl td.match { background: #d8f0d8; }
+table.sim-tbl td.mismatch { background: #f7d4d4; }
+table.sim-tbl td.inprog { background: #ececec; color: #777; }
+.legend { display: inline-block; padding: 0 6px; border-radius: 2px; font-size: 11px; margin: 0 2px; }
+.legend.match { background: #d8f0d8; }
+.legend.mismatch { background: #f7d4d4; }
+.legend.inprog { background: #ececec; color: #555; }
+"""
+
+
+def _wrap_section(title: str, subtitle: str, headline_html: str, blocks: List[Tuple[str, str]]) -> str:
+    parts = [f'<div class="section">',
+             f'<h2 class="section-h1">{title}</h2>',
+             f'<p class="section-sub">{subtitle}</p>',
+             headline_html]
+    for heading, body in blocks:
+        if heading:
+            parts.append(f'<h3>{heading}</h3>')
+        parts.append(body)
+    parts.append('</div>')
+    return "\n".join(parts)
+
+
+def render_dashboard(merchant: str) -> Tuple[Path, Path]:
+    cfg = load_merchant_config(merchant, REPO)
+    m_lower = cfg.merchant_dir.name.lower()
+
+    # Locate all four data sources.
+    arch_path = archetype_path(REPO, m_lower, "base")
+    if not arch_path.exists():
+        raise SystemExit(f"missing archetype: {arch_path}. Run `python -m archetype_lab.cli.fit --merchant {merchant}`.")
+    archetype = Archetype.from_json(arch_path)
+
+    baseline_run = _latest_run_dir(REPO / "runs" / m_lower / "base" / "baseline")
+    summary_root = REPO / "runs" / m_lower / "variants" / "_summary"
+    sim_csv = _latest_summary_csv(summary_root, "convergence_similarity.csv")
+    net_csv = _latest_summary_csv(summary_root, "net_outcome.csv")
+
+    blocks: List[str] = []
+
+    # Section 1
+    arch_headline, arch_blocks = _archetype_section(archetype, baseline_run)
+    blocks.append(_wrap_section(
+        "1. Archetype Fidelity",
+        "Does our synthetic data look like real TMC?",
+        arch_headline, arch_blocks,
+    ))
+
+    # Section 2
+    if baseline_run is not None:
+        sim_headline, sim_blocks = _simulation_section(baseline_run)
+    else:
+        sim_headline = headline_block([("baseline run", "missing", "neg")])
+        sim_blocks = [("", "<p>No V1 baseline run found. Run <code>python scripts/run_baseline.py --merchant TMC</code>.</p>")]
+    blocks.append(_wrap_section(
+        "2. Simulation vs Production",
+        "Does V1 on simulated TMC make the same decisions it made on real TMC?",
+        sim_headline, sim_blocks,
+    ))
+
+    # Section 3a
+    if sim_csv is not None:
+        sim_df = pd.read_csv(sim_csv)
+        sim_h, sim_s = _similarity_section(sim_df)
+    else:
+        sim_h = headline_block([("convergence_similarity.csv", "missing", "neg")])
+        sim_s = [("", "<p>Run <code>python scripts/convergence_similarity.py --merchant TMC</code>.</p>")]
+    blocks.append(_wrap_section(
+        "3a. Convergence Similarity by Cell",
+        "Per signal combination, do the strategies converge to the same winner?",
+        sim_h, sim_s,
+    ))
+
+    # Section 3b
+    if net_csv is not None:
+        net_df = pd.read_csv(net_csv)
+        net_h, net_s = _performance_section(net_df)
+    else:
+        net_h = headline_block([("net_outcome.csv", "missing", "neg")])
+        net_s = [("", "<p>Run <code>python scripts/net_outcome.py --merchant TMC</code>.</p>")]
+    blocks.append(_wrap_section(
+        "3b. Performance vs V1",
+        "How much CR lift does each rule produce vs V1's baseline?",
+        net_h, net_s,
+    ))
+
+    # Footer with data provenance.
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    source_lines = [
+        f"archetype: <code>{arch_path.relative_to(REPO)}</code>",
+        f"baseline run: <code>{baseline_run.relative_to(REPO) if baseline_run else '—'}</code>",
+        f"convergence_similarity: <code>{sim_csv.relative_to(REPO) if sim_csv else '—'}</code>",
+        f"net_outcome: <code>{net_csv.relative_to(REPO) if net_csv else '—'}</code>",
+    ]
+    footer_html = (
+        f'<p class="meta">Generated {now}. Sources:<br>'
+        + "<br>".join(source_lines) +
+        f'</p><style>{_EXTRA_CSS}</style>'
+    )
+
+    page_title = f"{cfg.merchant_name} — convergence dashboard"
+    page_html = wrap_html(
+        sections=[("", b) for b in blocks],
+        page_title=page_title,
+        headline_html="",
+        footer_html=footer_html,
+    )
+
+    # Write to stable path + timestamped archive.
+    stable_path = REPO / "runs" / m_lower / "dashboard.html"
+    stable_path.parent.mkdir(parents=True, exist_ok=True)
+    stable_path.write_text(page_html, encoding="utf-8")
+
+    archive_root = REPO / "runs" / m_lower / "dashboards"
+    archive_root.mkdir(parents=True, exist_ok=True)
+    archive_dir = archive_root / next_run_name(archive_root)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    archive_path = archive_dir / "dashboard.html"
+    shutil.copy(stable_path, archive_path)
+    return stable_path, archive_path

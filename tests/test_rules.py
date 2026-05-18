@@ -406,9 +406,11 @@ def test_evaluate_v1_decision_picks_best_treatment_when_both_thresholds_met():
 
 
 def test_evaluate_v1_decision_returns_control_when_no_treatment_meets_both():
+    # Sufficing is a guardrail (treatment fails only if prepaid drops > sufficing_threshold below control).
+    # To make (0,0) fail sufficing under guardrail, its prepaid must drop by more than 1.5pp (control=0.97 → must be < 0.955).
     grid = _build_grid({
         ("L", "L", "L"): {
-            (0, 0): {"orders": 200, "conversion_rate": 0.13, "prepaid": 0.97},  # CR up but prepaid flat → fails sufficing
+            (0, 0): {"orders": 200, "conversion_rate": 0.13, "prepaid": 0.94},  # CR up but prepaid drops > 1.5pp → fails sufficing
             (0, 1): {"orders": 200, "conversion_rate": 0.10, "prepaid": 0.99},  # prepaid up but CR flat → fails optimizing
             (1, 0): {"orders": 200, "conversion_rate": 0.10, "prepaid": 0.97},
             (1, 1): {"orders": 200, "conversion_rate": 0.10, "prepaid": 0.97},

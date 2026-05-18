@@ -16,6 +16,36 @@
 
 ---
 
+## Status note (2026-05-12): partial side-slice landed out-of-band
+
+A subset of this plan was implemented ahead of schedule to unblock a user-facing visualization request. The slice **does not follow the plan strictly** — no TDD-first, no scoring split into `evaluation/`, no `viz/components/` decomposition, and no `scripts/` deletion. Specifically:
+
+**Done by the side-slice (not in plan-strict form):**
+- Task 1 Step 1: plotly is installed locally (5.18.0).
+- Task 1 Step 2: `plotly>=5.0` added to `pyproject.toml` `[project] dependencies`. `filelock` is NOT added (no `runs/index.csv` work yet).
+- Task 1 Step 3 (partial): created `viz/__init__.py`, `viz/cli/__init__.py`, `viz/tests/__init__.py`. `viz/components/__init__.py` was NOT created — chart helpers are in a single `viz/_chart_utils.py` instead.
+- Task 3 (alternate form): chart helpers exist as `viz/_chart_utils.py` (`bar_with_baseline`, `scatter_tradeoff`, `heatmap_27cells`, `decision_parity_table`, `figure_to_html_chunk`, `wrap_html`, `headline_block`). The five-file `viz/components/` split called for here was not followed. If you want plan-strict compliance, refactor `_chart_utils.py` into the components/ structure.
+- Task 7 Steps 5–6 (alternate form): `viz/rule_eval_card.py` + `viz/cli/rule_eval_card.py` exist, reading directly from `runs/variants/<m>/<v>/<rule>/<ts>/` and importing parity/aggregate math directly from `scripts/compare_rule_to_baseline.py` and `scripts/rule_performance.py`. The scoring split (Task 7 Steps 1–4) was NOT done, and `scripts/compare_rule_to_baseline.py` was NOT deleted.
+- Task 8 Steps 1–3 (alternate form): `viz/variant_comparison_card.py` + CLI + test exist. The obsolete scripts (`scripts/rule_performance.py`, `scripts/variant_comparison.py`) were NOT deleted.
+
+**New, not in plan:**
+- `viz/merchant_leaderboard_card.py` + CLI + test — per-merchant cross-rule leaderboard with its own aggregator (`collect_pair_metrics`, `aggregate_metrics`). Added because the user explicitly wanted a per-merchant cross-rule view. If you want it absorbed into the plan, slot it as a new Task between current 8 and 9, or fold it into Task 8.
+
+**Still pending (full Phase 4):**
+- Task 2: `shared/run_schema.py`
+- Task 4: `viz/archetype_card.py` + CLI
+- Task 5: wire `fit.py` / `make_variants.py` to auto-render archetype cards
+- Task 6: split `compare_to_prod.py` into `evaluation/scoring.py` + `viz/simulation_card.py`
+- Task 7 Steps 1–4 + 7–10: scoring split for rule eval, delete obsolete script
+- Task 8 Steps 4–6: delete obsolete scripts, commit
+- Task 9: `runs/index.csv` activation
+- (and any tasks after 9 in this file)
+- The Phase 3 prerequisite (`evaluation/` package, runner+rules move) is also still pending.
+
+Test count after the side-slice: 98 (was 81 before).
+
+---
+
 ### Task 1: Scaffold `viz/` skeleton + install new dependencies
 
 **Files:**

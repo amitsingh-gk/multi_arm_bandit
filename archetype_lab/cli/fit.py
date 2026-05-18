@@ -5,7 +5,7 @@ Usage:
     python -m archetype_lab.cli.fit --merchant TMC --name base_no_shrinkage --prior-strength 0
 
 Reads `data/<merchant>/config.json` for merchant_id, name, flag_meanings, and
-experiment_end_date. Writes `archetypes/<merchant_lower>/<name>.json`.
+experiment_end_date. Writes `archetype_lab/archetypes/<merchant_lower>/<name>.json`.
 """
 import argparse
 import sys
@@ -23,7 +23,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--merchant", required=True, help="Merchant folder under data/")
     parser.add_argument("--name", default="base",
-                        help="Archetype name; output goes to archetypes/<merchant>/<name>.json (default: base)")
+                        help="Archetype name; output goes to archetype_lab/archetypes/<merchant>/<name>.json (default: base)")
     parser.add_argument("--prior-strength", type=float, default=0.0,
                         help="Beta-Binomial shrinkage toward merchant-wide. Default 0 (no shrinkage).")
     args = parser.parse_args()

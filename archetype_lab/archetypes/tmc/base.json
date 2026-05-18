@@ -919,7 +919,7 @@
     }
   },
   "provenance": {
-    "fit_timestamp": "2026-05-12T12:24:18.724786",
+    "fit_timestamp": "2026-05-13T09:47:24.675750",
     "signals_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/signals.csv",
     "experiment_csv": "/Users/amit/Desktop/MAB_V2/data/TMC/experiment.csv",
     "prior_strength": 0.0,

@@ -51,6 +51,47 @@ def _is_control_row(row: pd.Series, action_names: List[str]) -> bool:
     return all(row[a] == "control" for a in action_names)
 
 
+def coalesce_cum_rates(
+    df: pd.DataFrame,
+    *,
+    optimizing_metric: str = "conversion_rate",
+    sufficing_metric: str = "prepaid",
+) -> pd.DataFrame:
+    """Ensure the rate columns named by ``optimizing_metric`` / ``sufficing_metric``
+    hold cumulative values before passing the frame to ``evaluate_v1_decision``.
+
+    V1 maintains cumulative CR as the uppercase ``CR`` column and cumulative
+    prepaid-rate as ``Prepaid``; the daily lowercase columns ``conversion_rate``
+    and ``prepaid`` are 0 between updates (V1 writes only the day's rate there,
+    which is reset to 0 once the daily ``update_arm`` accumulates it).
+
+    Resolution order, per metric column:
+      1. If the metric column already has non-zero values (synthetic test grids),
+         return the frame unchanged.
+      2. If the corresponding uppercase column (``CR``/``Prepaid``) exists, copy it.
+      3. Else compute from ``orders/requests`` / ``prepaid_orders/orders``.
+    """
+    metric_to_upper = {optimizing_metric: "CR", sufficing_metric: "Prepaid"}
+    if all(c in df.columns and df[c].abs().sum() > 0 for c in (optimizing_metric, sufficing_metric)):
+        return df
+    out = df.copy()
+    for metric, upper in metric_to_upper.items():
+        if metric in out.columns and out[metric].abs().sum() > 0:
+            continue
+        if upper in df.columns:
+            out[metric] = df[upper].astype(float)
+            continue
+        if metric == optimizing_metric:
+            req = out["requests"]
+            ord_ = out["orders"]
+            out[metric] = (ord_ / req.where(req > 0, 1)).where(req > 0, 0.0)
+        else:
+            ord_ = out["orders"]
+            prep_o = out["prepaid_orders"] if "prepaid_orders" in out.columns else pd.Series(0, index=out.index)
+            out[metric] = (prep_o / ord_.where(ord_ > 0, 1)).where(ord_ > 0, 0.0)
+    return out
+
+
 def evaluate_v1_decision(
     cell_grid: pd.DataFrame,
     *,
@@ -83,7 +124,8 @@ def evaluate_v1_decision(
 
     beats = treatments[
         (treatments[optimizing_metric] - control_opt >= optimizing_threshold)
-        & (treatments[sufficing_metric] - control_suf >= sufficing_threshold)
+        # Sufficing is a guardrail: pass as long as it doesn't drop by more than the threshold.
+        & (treatments[sufficing_metric] - control_suf >= -sufficing_threshold)
     ]
     if beats.empty:
         return "control"

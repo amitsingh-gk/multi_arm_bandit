@@ -58,12 +58,12 @@ class MerchantConfig:
         Callers wanting non-default archetypes (e.g. 'base_no_shrinkage') should
         call shared.paths.archetype_path(repo, merchant, name) directly.
         """
-        return self.merchant_dir.parent.parent / "archetypes" / self.merchant_dir.name.lower() / "base.json"
+        return self.merchant_dir.parent.parent / "archetype_lab" / "archetypes" / self.merchant_dir.name.lower() / "base.json"
 
     @property
     def variants_dir(self) -> Path:
-        """Resolves to archetypes/<merchant>/variants/ (new per-merchant layout)."""
-        return self.merchant_dir.parent.parent / "archetypes" / self.merchant_dir.name.lower() / "variants"
+        """Resolves to archetype_lab/archetypes/<merchant>/variants/ (data nested under the archetype_lab package)."""
+        return self.merchant_dir.parent.parent / "archetype_lab" / "archetypes" / self.merchant_dir.name.lower() / "variants"
 
     @property
     def runs_dir(self) -> Path:
@@ -105,7 +105,7 @@ def load_merchant_config(merchant: str, repo_root: Path) -> MerchantConfig:
 
     The merchant arg is matched case-insensitively against folder names under
     `data/`. The actual merchant_dir.name preserves the on-disk casing so
-    downstream filenames (archetypes/<lower>.json, runs/<lower>/) stay stable.
+    downstream filenames (archetype_lab/archetypes/<lower>/, runs/<lower>/) stay stable.
     """
     merchant_dir = _resolve_merchant_dir(merchant, repo_root)
     config_path = merchant_dir / "config.json"

@@ -38,10 +38,11 @@ RULE_NAMES = ["hard_stop", "traffic_convergence", "long_tail_projection"]
 
 
 def _latest(dir_: Path) -> Optional[Path]:
-    """Most-recent timestamp subdir under `dir_` (ISO-Z names sort lexicographically)."""
+    """Most-recent run-dir subdir under `dir_` (`<date>_run_<NN>` names sort lexicographically)."""
+    from shared.paths import RUN_NAME_PATTERN
     if not dir_.exists():
         return None
-    candidates = [p for p in dir_.iterdir() if p.is_dir()]
+    candidates = [p for p in dir_.iterdir() if p.is_dir() and RUN_NAME_PATTERN.match(p.name)]
     if not candidates:
         return None
     return sorted(candidates)[-1]
@@ -51,14 +52,32 @@ CONVERGED_TREATMENT_PP = 0.79
 CONVERGED_CONTROL_PP = 0.99
 
 
-def _terminal_state_from_final_grid(run_dir: Path) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
+def _terminal_state_from_final_grid(
+    run_dir: Path,
+    *,
+    project_undecided: bool = False,
+    action_names: Optional[List[str]] = None,
+    optimizing_metric: str = "conversion_rate",
+    sufficing_metric: str = "prepaid",
+    optimizing_threshold: float = 0.01,
+    sufficing_threshold: float = 0.015,
+) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
     """Derive per-cell terminal state from final_grid.csv.
 
     final_grid is the post-everything snapshot (V1 natural convergence + any
     rule force-termination), so it's the source of truth for `did the cell end
     up decided, and which arm won?`. Day-on-day csvs only capture pre-update
     snapshots, so a rule that fires on the last day never makes it there.
+
+    When `project_undecided=True`, any cell that ends `in_progress` is projected
+    to a winner by running V1's threshold rule on the cell's grid rows
+    (`evaluate_v1_decision`) WITHOUT the min-orders gate. The resulting state is
+    one of `projected_control` / `projected_treatment` (both != `in_progress`),
+    and `winner` is set accordingly.
     """
+    if action_names is None:
+        action_names = ["A1", "A2"]
+
     g = pd.read_csv(run_dir / "final_grid.csv", encoding="utf-8-sig")
     out: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     for sig, sub in g.groupby(["S1", "S2", "S3"]):
@@ -76,6 +95,31 @@ def _terminal_state_from_final_grid(run_dir: Path) -> Dict[Tuple[str, str, str],
         else:
             state = "in_progress"
             winner = None
+
+        if project_undecided and state == "in_progress":
+            # Local import to avoid pulling V1/MABOptimizer at module import time.
+            from simulator.rules.base import coalesce_cum_rates, evaluate_v1_decision
+
+            sub_for_eval = coalesce_cum_rates(
+                sub,
+                optimizing_metric=optimizing_metric,
+                sufficing_metric=sufficing_metric,
+            )
+            projected = evaluate_v1_decision(
+                sub_for_eval,
+                action_names=action_names,
+                optimizing_metric=optimizing_metric,
+                sufficing_metric=sufficing_metric,
+                optimizing_threshold=optimizing_threshold,
+                sufficing_threshold=sufficing_threshold,
+            )
+            if projected == "control":
+                state = "projected_control"
+                winner = ("control", "control")
+            else:
+                state = "projected_treatment"
+                winner = (str(projected[0]), str(projected[1]))
+
         out[tuple(sig)] = {"state": state, "winner": winner}
     return out
 
@@ -314,13 +358,13 @@ def _resolve_pair(
     if not archetype_path.exists():
         return None, None, None
 
-    # baseline = the most-recent ts dir under variant_root that is NOT a rule subdir.
+    # baseline = the most-recent run-dir under variant_root that is NOT a rule subdir.
+    from shared.paths import RUN_NAME_PATTERN
     baseline_dir = None
     if variant_root.exists():
-        ts_pat = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
         baseline_candidates = sorted(
             p for p in variant_root.iterdir()
-            if p.is_dir() and ts_pat.match(p.name)
+            if p.is_dir() and RUN_NAME_PATTERN.match(p.name)
         )
         baseline_dir = baseline_candidates[-1] if baseline_candidates else None
 
@@ -521,8 +565,11 @@ def main() -> None:
                 s = compare_one(cfg, v, r)
                 if s is not None:
                     summaries.append(s)
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
-        out = cfg.variant_runs_dir / "_summary" / ts
+        from shared.paths import next_run_name
+        summary_root = cfg.variant_runs_dir / "_summary"
+        summary_root.mkdir(parents=True, exist_ok=True)
+        ts = next_run_name(summary_root)
+        out = summary_root / ts
         path = write_aggregate(cfg, summaries, out)
         print(f"\naggregate report: {path}")
         return

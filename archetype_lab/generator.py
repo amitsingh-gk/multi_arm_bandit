@@ -1,4 +1,4 @@
-from typing import Dict, Set, Tuple
+from typing import Dict, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
 from shared.archetype_schema import Archetype, NormalParams
@@ -100,15 +100,29 @@ def allocate_actions(
 
         if donated > 0:
             best = best_arm.get(cell)
-            if best is None:
-                raise ValueError(
-                    f"cell {cell} has eliminated arms but no best-remaining-arm specified"
-                )
-            best_idx = actions.index(best)
-            if effective[best_idx] == 0.0:
-                raise ValueError(
-                    f"cell {cell}: best arm {best} is itself eliminated — caller bug"
-                )
+            best_idx: Optional[int] = None
+            if best is not None and best in actions:
+                idx = actions.index(best)
+                if effective[idx] > 0.0:
+                    best_idx = idx
+            # Fallback: best_arm is itself eliminated (can happen post rule force-termination
+            # if V1 had previously eliminated the rule's shipped winner). Donate to the
+            # control arm, or to the first surviving treatment if control is also eliminated.
+            if best_idx is None:
+                control_action = ("control", "control")
+                if control_action in actions:
+                    ctrl_idx = actions.index(control_action)
+                    if effective[ctrl_idx] > 0.0 or (cell, control_action) not in eliminated:
+                        best_idx = ctrl_idx
+                if best_idx is None:
+                    survivors = [i for i, e in enumerate(effective) if e > 0.0]
+                    if not survivors:
+                        # Entire cell is dead — re-open control so traffic has somewhere to go.
+                        ctrl_idx = actions.index(control_action) if control_action in actions else 0
+                        effective[ctrl_idx] = 0.0  # will be set to donated below
+                        best_idx = ctrl_idx
+                    else:
+                        best_idx = survivors[0]
             effective[best_idx] += donated
 
         if effective.sum() <= 0:

@@ -5,7 +5,7 @@ Usage:
     python scripts/run_variants.py --merchant TMC --variant uniform_winner_11_lift_2pp
     python scripts/run_variants.py --merchant TMC --max-days 60 --seed 42
 
-Iterates archetypes under `archetypes/variants/<merchant_lower>/` (or one file
+Iterates archetypes under `archetype_lab/archetypes/<merchant_lower>/variants/` (or one file
 if --variant given). For each: runs `run_simulation` with the merchant's V1
 config, writes per-variant output to:
 
@@ -13,7 +13,13 @@ config, writes per-variant output to:
 
 Variants are synthetic (no prod truth), so `comparison_to_prod` is intentionally
 not run. The variant's own `provenance.variant_winner_per_cell` and
-`variant_lift_pp` are the ground truth for downstream convergence-rule scoring.
+`variant_flipped_cells` are the ground truth for downstream convergence-rule scoring.
+
+Sufficing threshold defaults to the merchant's prod V1 sufficing_threshold,
+so the baseline column reflects V1's actual deployed behavior on variants
+(which, given that variant prepaid is near-flat across arms, will typically
+eliminate all treatments and ship control — by design). Override via
+--sufficing-threshold to relax or bypass the sufficing gate.
 """
 from __future__ import annotations
 
@@ -122,35 +128,41 @@ def _resolve_variant_paths(variants_dir: Path, requested: str) -> List[Path]:
     return [candidate]
 
 
-def _build_rule(name: Optional[str], cfg) -> Optional[ConvergenceRule]:
+def _build_rule(name: Optional[str], cfg, sufficing_threshold: float) -> Optional[ConvergenceRule]:
     if name is None:
         return None
     if name not in RULE_REGISTRY:
         raise SystemExit(f"unknown rule {name!r}. Available: {sorted(RULE_REGISTRY)}")
     cls = RULE_REGISTRY[name]
-    if name == "hard_stop":
+    if name in ("hard_stop", "hard_stop_15d", "hard_stop_7d", "hard_stop_3d"):
+        stop_day = {
+            "hard_stop": 30,
+            "hard_stop_15d": 15,
+            "hard_stop_7d": 7,
+            "hard_stop_3d": 3,
+        }[name]
         return cls(
-            stop_day=30,
+            stop_day=stop_day,
             optimizing_metric=cfg.v1.optimizing_metric,
             sufficing_metric=cfg.v1.sufficing_metric,
             optimizing_threshold=cfg.v1.optimizing_threshold,
-            sufficing_threshold=cfg.v1.sufficing_threshold,
+            sufficing_threshold=sufficing_threshold,
         )
     if name == "traffic_convergence":
         return cls(
-            threshold=0.8,
+            threshold=0.7,
             optimizing_metric=cfg.v1.optimizing_metric,
             sufficing_metric=cfg.v1.sufficing_metric,
             optimizing_threshold=cfg.v1.optimizing_threshold,
-            sufficing_threshold=cfg.v1.sufficing_threshold,
+            sufficing_threshold=sufficing_threshold,
         )
     if name == "long_tail_projection":
         return cls(
-            top_n=5,
+            top_n=4,
             optimizing_metric=cfg.v1.optimizing_metric,
             sufficing_metric=cfg.v1.sufficing_metric,
             optimizing_threshold=cfg.v1.optimizing_threshold,
-            sufficing_threshold=cfg.v1.sufficing_threshold,
+            sufficing_threshold=sufficing_threshold,
         )
     return cls()
 
@@ -159,19 +171,24 @@ def _run_one_variant(
     variant_path: Path,
     *,
     cfg,
-    max_days: int,
+    max_days: Optional[int],
     seed: int,
     start_date: date_cls,
+    sufficing_threshold: float,
     rule_name: Optional[str] = None,
+    eval_horizon: Optional[int] = None,
 ) -> Path:
+    from shared.paths import next_run_name
     variant_name = variant_path.stem
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
     if rule_name is None:
-        run_dir = cfg.variant_runs_dir / variant_name / ts
+        parent = cfg.variant_runs_dir / variant_name
     else:
-        run_dir = cfg.variant_runs_dir / variant_name / rule_name / ts
+        parent = cfg.variant_runs_dir / variant_name / rule_name
+    parent.mkdir(parents=True, exist_ok=True)
+    ts = next_run_name(parent)
+    run_dir = parent / ts
     run_dir.mkdir(parents=True, exist_ok=True)
-    rule = _build_rule(rule_name, cfg)
+    rule = _build_rule(rule_name, cfg, sufficing_threshold=sufficing_threshold)
 
     log_path = _redirect_v1_log(run_dir)
     experiment_id = str(uuid.uuid4())
@@ -184,12 +201,13 @@ def _run_one_variant(
         seed=seed,
         spg_path=cfg.spg_csv,
         optimizing_threshold=cfg.v1.optimizing_threshold,
-        sufficing_threshold=cfg.v1.sufficing_threshold,
+        sufficing_threshold=sufficing_threshold,
         control_population_percentage=cfg.v1.control_population_percentage,
         min_orders_for_convergence=cfg.v1.min_orders_for_convergence,
         optimizing_metric=cfg.v1.optimizing_metric,
         sufficing_metric=cfg.v1.sufficing_metric,
         rule=rule,
+        eval_horizon=eval_horizon,
     )
     ended_at = datetime.now(timezone.utc).isoformat()
 
@@ -212,7 +230,8 @@ def _run_one_variant(
         "variant_name": variant_name,
         "variant_archetype_path": str(variant_path),
         "variant_of": arch.provenance.get("variant_of"),
-        "variant_lift_pp": arch.provenance.get("variant_lift_pp"),
+        "variant_n_flipped_cells": arch.provenance.get("variant_n_flipped_cells"),
+        "variant_flipped_cells": arch.provenance.get("variant_flipped_cells"),
         "variant_winner_per_cell": arch.provenance.get("variant_winner_per_cell"),
         "rule_name": rule_name,
         "rule_config": rule.config() if rule is not None else None,
@@ -225,12 +244,13 @@ def _run_one_variant(
         "max_days": max_days,
         "seed": seed,
         "optimizing_threshold": cfg.v1.optimizing_threshold,
-        "sufficing_threshold": cfg.v1.sufficing_threshold,
+        "sufficing_threshold": sufficing_threshold,
         "optimizing_metric": cfg.v1.optimizing_metric,
         "sufficing_metric": cfg.v1.sufficing_metric,
         "min_orders_for_convergence": cfg.v1.min_orders_for_convergence,
         "control_population_percentage": cfg.v1.control_population_percentage,
         "days_run": result["days_run"],
+        "termination_day": result.get("termination_day"),
         "status": result["status"],
         "started_at": started_at,
         "ended_at": ended_at,
@@ -248,8 +268,8 @@ def main() -> None:
     parser.add_argument("--merchant", required=True, help="Merchant folder under data/")
     parser.add_argument("--variant", default="all",
                         help="Variant name (e.g. uniform_winner_11_lift_2pp), or 'all' (default).")
-    parser.add_argument("--max-days", type=int, default=60,
-                        help="Default 60 (longer than baseline since variants test convergence speed).")
+    parser.add_argument("--max-days", type=int, default=None,
+                        help="Default: no cap — run until V1 status='completed' or the 2000-day safety ceiling.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--start-date", type=str, default=None,
                         help="ISO date for Day 1. Defaults to merchant's experiment_start_date.")
@@ -257,12 +277,27 @@ def main() -> None:
                         choices=sorted(RULE_REGISTRY.keys()),
                         help="Optional convergence rule applied after V1.update_arm each day. "
                              "When set, output goes to runs/variants/<m>/<variant>/<rule>/<ts>/.")
+    parser.add_argument("--eval-horizon", type=int, default=60,
+                        help="Keep simulating until this day even if V1 reports completed, "
+                             "so realized post-termination behavior is captured for an "
+                             "apples-to-apples fixed-horizon comparison. Distinct from --max-days "
+                             "(a hard cap). Default 60.")
+    parser.add_argument("--sufficing-threshold", type=float, default=None,
+                        help="Sufficing-metric threshold passed to V1 (deployed positive-improvement "
+                             "semantics). Defaults to the merchant's prod V1 sufficing_threshold so "
+                             "the baseline column reflects real V1 behavior. Pass a small or negative "
+                             "value to bypass the sufficing check for testing.")
     args = parser.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
     start_date = (
         datetime.strptime(args.start_date, "%Y-%m-%d").date()
         if args.start_date is not None else cfg.experiment_start_date
+    )
+    sufficing_threshold = (
+        args.sufficing_threshold
+        if args.sufficing_threshold is not None
+        else cfg.v1.sufficing_threshold
     )
 
     if not cfg.variants_dir.exists():
@@ -284,7 +319,9 @@ def main() -> None:
             max_days=args.max_days,
             seed=args.seed,
             start_date=start_date,
+            sufficing_threshold=sufficing_threshold,
             rule_name=args.rule,
+            eval_horizon=args.eval_horizon,
         )
 
 

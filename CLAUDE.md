@@ -2,7 +2,7 @@
 
 ## What's in this project
 
-A synthetic-data simulator that drives the production MAB optimizer (V1, in `../MAB_prod/`, kept read-only) day by day for offline experimentation. The original simulator + sanity tests + a fitted TMC archetype + sim-vs-prod auto-comparison incl. decision parity is built. The repo is mid-compartmentalization (see `docs/superpowers/specs/2026-05-12-mab-v2-compartmentalization-design.md`): Phases 1–2 of 4 are complete (the `shared/` and `archetype_lab/` packages are stood up); Phases 3–4 (stand up `evaluation/` and `viz/`) are next. Test suite is at **81 passing**.
+A synthetic-data simulator that drives the production MAB optimizer (V1, in `../MAB_prod/`, kept read-only) day by day for offline experimentation. The original simulator + sanity tests + a fitted TMC archetype + sim-vs-prod auto-comparison incl. decision parity is built. The repo is mid-compartmentalization (see `docs/superpowers/specs/2026-05-12-mab-v2-compartmentalization-design.md`): Phases 1–2 of 4 are complete (the `shared/` and `archetype_lab/` packages are stood up). Phase 3 (`evaluation/`) is still pending. **A slice of Phase 4 (`viz/`) landed early** — four HTML cards (`rule_eval_card`, `variant_comparison_card`, `merchant_leaderboard_card`, `variant_rules_card`) over existing run CSVs, covering the per-rule / per-merchant / per-merchant-variant rollups. The remaining Phase 4 work — `archetype_card`, `simulation_card`, `runs/index.csv`, the scoring split, the smoke test, and `scripts/` deletion — is still ahead (see `docs/superpowers/plans/2026-05-12-mab-v2-phase4-viz.md`). Test suite is at **102 passing**.
 
 ## Directory map
 
@@ -13,12 +13,16 @@ MAB_V2/
 │   ├── merchant_config.py
 │   ├── paths.py
 │   └── tests/
-├── archetype_lab/                Compartment 1 (Phase 2)
-│   ├── fitting.py
-│   ├── generator.py
-│   ├── variants.py
+├── archetype_lab/                Compartment 1 (Phase 2): code + the data it produces
+│   ├── fitting.py                fitter (CSV → Archetype JSON)
+│   ├── generator.py              generator (Archetype + RNG → one simulated day)
+│   ├── variants.py               variant synthesizer
 │   ├── cli/                      fit.py, design_variants.py, make_variants.py
-│   └── tests/                    test_fitting/generator/variants/sanity
+│   ├── tests/                    test_fitting/generator/variants/sanity
+│   └── archetypes/               fitted-archetype JSON storage (data, nested in package)
+│       └── <merchant>/
+│           ├── base.json
+│           └── variants/<name>.json
 ├── simulator/                    transitional re-export shim (removed in Phase 3)
 ├── scripts/                      remaining scripts (move in Phase 3-4)
 ├── tests/                        conftest.py + remaining tests
@@ -29,14 +33,10 @@ MAB_V2/
 │       ├── spg.csv               TMC's Day-1 grid: 27 cells × 4 treatment arms
 │       ├── config.json           merchant_id, name, flag_meanings, V1 prod settings
 │       └── variants_spec.json    declarative N-variant spec
-├── archetypes/                   NEW layout per-merchant archetype storage
+├── runs/                         per-merchant run output
 │   └── <merchant>/
-│       ├── base.json
-│       └── variants/<name>.json
-├── runs/                         NEW layout per-merchant run output
-│   └── <merchant>/
-│       ├── base/baseline/<timestamp>/
-│       └── variants/<variant_name>/<timestamp>/
+│       ├── base/baseline/<date>_run_<NN>/
+│       └── variants/<variant_name>/<date>_run_<NN>/
 ├── docs/                         Specs and design notes
 ├── CLAUDE.md, plan.md, pytest.ini, pyproject.toml
 ```
@@ -60,10 +60,11 @@ Schemas + cross-cutting code live under `shared/`. Archetype-fitting / synthetic
 - `Archetype.to_json(path)` / `Archetype.from_json(path)` — round-trip to disk. Each archetype JSON carries `schema_version="1.0"`; legacy files without the field load with grace and get the field on next save.
 - `NormalParams(mean, std)` — used for the three daily quantities. Generator clips draws to valid ranges.
 
-### `shared/paths.py` — Path conventions
+### `shared/paths.py` — Path conventions + run-dir naming
 
-- `archetype_path(repo_root, merchant, name)` → `archetypes/<merchant_lower>/<name>.json`
-- `variant_archetype_path(repo_root, merchant, name)` → `archetypes/<merchant_lower>/variants/<name>.json`
+- **Run-dir naming:** every new run is written under `<parent>/<YYYY-MM-DD>_run_<NN>/` (2-digit zero-padded N, so lex sort = chronological sort up to 99 runs/day). The shared helper `next_run_name(parent)` returns the next available name; `latest_run_dir(parent)` returns the most recent match; `RUN_NAME_PATTERN` is the canonical regex used by every reader. Earlier ISO-Z timestamps (`2026-05-08T06-16-35Z`) are not generated anymore.
+- `archetype_path(repo_root, merchant, name)` → `archetype_lab/archetypes/<merchant_lower>/<name>.json`
+- `variant_archetype_path(repo_root, merchant, name)` → `archetype_lab/archetypes/<merchant_lower>/variants/<name>.json`
 - `archetype_card_path` / `variant_archetype_card_path` → diagnostic HTML cards (built in Phase 4) sibling to each JSON
 - `run_dir(repo_root, merchant, archetype=..., kind=..., ts=...)` → `runs/<merchant_lower>/<archetype>/<kind>/<ts>/`
 - `runs_index_path(repo_root)` → `runs/index.csv` (the flat catalog activated in Phase 4)
@@ -93,7 +94,7 @@ Schemas + cross-cutting code live under `shared/`. Archetype-fitting / synthetic
 
 ### `shared/merchant_config.py` — Per-merchant config + path resolution
 
-- `MerchantConfig` — resolved paths + metadata + nested `V1Config`. The path properties (`archetype_path`, `runs_dir`, `variants_dir`, `variant_runs_dir`) return the **new per-merchant layout** post-Phase-2: `archetype_path` → `archetypes/<merchant>/base.json`, `runs_dir` → `runs/<merchant>/base/baseline/`, `variants_dir` → `archetypes/<merchant>/variants/`, `variant_runs_dir` → `runs/<merchant>/variants/`. These hard-code "base" as the archetype name — callers that want non-default archetypes use `shared.paths` functions directly.
+- `MerchantConfig` — resolved paths + metadata + nested `V1Config`. The path properties (`archetype_path`, `runs_dir`, `variants_dir`, `variant_runs_dir`) return the **new per-merchant layout** post-Phase-2: `archetype_path` → `archetype_lab/archetypes/<merchant>/base.json`, `runs_dir` → `runs/<merchant>/base/baseline/`, `variants_dir` → `archetype_lab/archetypes/<merchant>/variants/`, `variant_runs_dir` → `runs/<merchant>/variants/`. These hard-code "base" as the archetype name — callers that want non-default archetypes use `shared.paths` functions directly.
 - `load_merchant_config(merchant, repo_root) → MerchantConfig` — case-insensitive lookup of `data/<merchant>/`, parses `config.json`. Single point of truth used by all scripts and `tests/conftest.py`.
 
 ### `simulator/runner.py` — Glue: V1 + simulator end to end (still in `simulator/`; Phase 3 moves to `evaluation/runner.py`)
@@ -101,9 +102,26 @@ Schemas + cross-cutting code live under `shared/`. Archetype-fitting / synthetic
 - `run_simulation(archetype, max_days, seed, spg_path, optimizing_threshold=0.01, sufficing_threshold=0.015, control_population_percentage=0.2, min_orders_for_convergence=200, optimizing_metric="conversion_rate", sufficing_metric="prepaid") → result dict`. Loads the merchant SPG csv as Day-1 grid, initializes V1 state (using `archetype.flag_meanings`), loops day by day calling `gen.step` then `MABOptimizer.update_arm`, exits on `status="completed"` or `max_days`. Returns `final_state, audit_log, metrics_history, days_run, status, day1_sp`.
 - **`spg_path` is required** — the runner is merchant-agnostic; callers pass the merchant's SPG explicitly. **Defaults match TMC's prod V1 config** (1pp / 1.5pp thresholds, 200 min orders, `conversion_rate` / `prepaid` metric names). For another merchant, pass that merchant's prod thresholds and metric names from its `MerchantConfig.v1` — otherwise the baseline comparison is apples-to-pears.
 
-### `archetype_lab/variants.py` — Alternate-behavior archetypes
+### `viz/` — HTML rendering layer (partial Phase 4 slice)
 
-- `make_variant(base, winner_per_cell, lift_pp) → Archetype`. Synthesizes a variant whose volume profile, funnel rates, joint cell PMF, signal marginals, and merchant-wide action truth all carry over from `base`; only the per-(cell, action) `signal_action_truth` is rebuilt: the chosen winner for each cell gets `mw[winner].cr + lift_pp` (clipped to [0, 1]); other actions keep their merchant-wide CR. `historical_weight = 0` on every pair (synthetic). Provenance gains `variant_of`, `variant_lift_pp`, `variant_winner_per_cell`, and `fitted_from_history=False`.
+Self-contained Plotly cards over existing run outputs. Built as a side-slice ahead of the full Phase 4 plan (`docs/superpowers/plans/2026-05-12-mab-v2-phase4-viz.md`) because the user needed the rule×variant rollup visualizations now. The full Phase 4 also covers `archetype_card`, `simulation_card`, the `evaluation/scoring.py` split, `runs/index.csv`, and a `tests/test_smoke.py` — none of those are in this slice. The `merchant_leaderboard_card` is new (not in the Phase 4 plan) and was added because the user explicitly wanted a per-merchant cross-rule view. Three cards + a chart-helper module:
+
+- `viz/_chart_utils.py` — shared Plotly helpers: `bar_with_baseline`, `scatter_tradeoff`, `heatmap_27cells` (3×9 signal-state grid), `decision_parity_table` (HTML table), `figure_to_html_chunk`, `wrap_html` (page wrapper with embedded Plotly via CDN), `headline_block` (top-of-card KPIs).
+- `viz/rule_eval_card.py:render_rule_eval_card(rule_run_dir, baseline_run_dir=None)` — per (variant × rule) card. Auto-discovers the variant's V1 baseline if omitted. CLI: `python -m viz.cli.rule_eval_card`.
+- `viz/variant_comparison_card.py:render_variant_comparison_card(merchant, rule)` — per-rule across one merchant's variants. Reuses `build_decision_parity` from `scripts/compare_rule_to_baseline.py`. CLI: `python -m viz.cli.variant_comparison_card`.
+- `viz/merchant_leaderboard_card.py:render_merchant_leaderboard_card(merchant)` — per-merchant cross-rule leaderboard with its own aggregator (`collect_pair_metrics` + `aggregate_metrics`). CLI: `python -m viz.cli.merchant_leaderboard_card`.
+- `viz/variant_rules_card.py:render_variant_rules_card(merchant, variant)` — per-(merchant, variant) cross-rule side-by-side: tradeoff scatter, rules-comparison table with V1-baseline reference row, 27-cell winner table (V1 + rules + ground truth), daily CR + Prepaid time series. CLI: `python -m viz.cli.variant_rules_card`. Writes `runs/<m_lower>/variants/<variant>/variant_rules_card.html`.
+- `viz/archetype_card.py:render_archetype_card(archetype_path)` — archetype-vs-source fidelity. Headline (weighted_historical_fraction, low-weight pairs, fitted_from_history), daily volume (empirical 14d series vs fitted Normal μ±σ), funnel rates, 27-cell joint PMF, anchor-action CR heatmap, historical-weight heatmap, provenance table. CLI: `python -m viz.cli.archetype_card`. Writes sibling to the archetype JSON via `shared.paths.archetype_card_path`.
+- `viz/simulation_card.py:render_simulation_card(run_dir)` — V1 baseline run vs prod. Headline with PASS/FAIL badge, overall + per-arm + 27-cell ΔCR heatmap + ΔCR histogram + decision-parity table. Reads `comparison_to_prod.csv` from the run dir; falls back to "no comparison data" page if missing. CLI: `python -m viz.cli.simulation_card`.
+- `viz/index_card.py:render_index(merchant)` — landing page at `runs/<m_lower>/index.html` linking to every card type for the merchant (archetype, simulation, leaderboard, 3 variant_comparison, N variant_rules, N×3 rule_eval). Discovers the latest of each via `RUN_NAME_PATTERN`. Missing cards are listed with the exact CLI to generate them. CLI: `python -m viz.cli.index`.
+- `viz/dashboard.py:render_dashboard(merchant)` — **the curated walkthrough**, four sections on a single page: (1) Archetype fidelity — daily volume empirical vs fitted + per-cell historical-weight heatmap. (2) Simulation vs Production — overall PASS badge + per-cell ΔCR heatmap + decision-parity summary. (3a) Convergence Similarity by Cell — **HTML table**, rows = 27 cells × cols = `S1 S2 S3 | ground_truth | baseline | hard_stop | traffic_convergence | long_tail_projection`; each cell = the modal action across variants with a `(k/n)` frequency tag, colored match/mismatch/in_progress. (3b) Performance vs V1 — projected ΔCR_pp per (rule × variant) + mean days-to-terminate. CLI: `python -m viz.cli.dashboard`. Writes stable `runs/<m_lower>/dashboard.html` + timestamped archive `runs/<m_lower>/dashboards/<date>_run_<NN>/dashboard.html`. **Open this first.**
+- `viz/tests/` — 1 chart-utils smoke file + 1 test per card (6 cards × 1 = 6 test files). End-to-end render assertions skipif their fixture data is absent.
+
+All cards read from `runs/variants/<m_lower>/...` (the current on-disk path; `cfg.variant_runs_dir` returns the future-layout `runs/<m>/variants/...` which is not where variant data lives today). Phase 3/4 of the compartmentalization plan will move the runs and update this accordingly.
+
+### `archetype_lab/variants.py` — Alternate-behavior archetypes (swap-based)
+
+- `make_variant(base, winner_per_cell) → Archetype`. Synthesizes a variant whose volume profile, funnel rates, joint cell PMF, signal marginals, and merchant-wide action truth all carry over from `base`; only the per-(cell, action) `signal_action_truth` is rebuilt by **swapping** CR + prepaid between the cell's top-CR arm in `base` and the spec's chosen winner. **No synthetic uplift is applied** — total CR mass per cell is preserved; we just permute which arm holds which value. In cells where the spec winner already equals the base's top-CR arm, the cell's per-arm `signal_action_truth` is copied from `base` verbatim. `historical_weight = 0` on every pair (the values come from real observation but the assignment is synthetic). Provenance gains `variant_of`, `variant_winner_per_cell`, `variant_n_flipped_cells`, `variant_flipped_cells`, and `fitted_from_history=False`.
 - This is the research instrument for m·n test beds: m base merchants × n behavior variants. **No variant JSONs are checked in.** The gate to generating any: aggregate fidelity tests in `archetype_lab/tests/test_sanity.py` green for the corresponding base merchant.
 
 ## Recipes
@@ -129,7 +147,7 @@ python -m archetype_lab.cli.fit --merchant TMC --name base
 # optional: --prior-strength <float>  (default 0)
 ```
 
-Reads `data/<merchant>/{signals,experiment}.csv` + `config.json`, writes `archetypes/<merchant_lower>/<name>.json` (the `--name` defaults to `base`), prints the fidelity summary. Multiple archetypes per merchant coexist (e.g., `base`, `base_no_shrinkage`) under `archetypes/<merchant_lower>/`.
+Reads `data/<merchant>/{signals,experiment}.csv` + `config.json`, writes `archetype_lab/archetypes/<merchant_lower>/<name>.json` (the `--name` defaults to `base`), prints the fidelity summary. Multiple archetypes per merchant coexist (e.g., `base`, `base_no_shrinkage`) under `archetype_lab/archetypes/<merchant_lower>/`.
 
 ### Run a baseline simulation against V1 (auto-compares vs prod)
 
@@ -139,7 +157,7 @@ python scripts/run_baseline.py --merchant TMC
 #           --sufficing-threshold, --start-date, --no-compare
 ```
 
-Loads the default `archetypes/<merchant_lower>/base.json`, runs `run_simulation` with the merchant's V1 config from `data/<merchant>/config.json`, persists outputs to `runs/<merchant_lower>/base/baseline/<timestamp>/`: `day_on_day.csv`, `daily_summary.csv`, `final_grid.csv`, `meta.json`, `mab_optimizer.log`. **Then automatically compares to prod day-on-day** and writes `comparison_to_prod.csv` + `.md` into the same run dir. Stdout shows: overall + per-arm + per-(cell, arm) summary + **decision parity (per-cell V1 outcomes: prod vs sim)**, plus a two-line PASS / DECISION PARITY summary. (Phase 4 will split this into `evaluation/scoring.py` + `viz/simulation_card.py` writing `scoring.json` + `simulation_card.html`.)
+Loads the default `archetype_lab/archetypes/<merchant_lower>/base.json`, runs `run_simulation` with the merchant's V1 config from `data/<merchant>/config.json`, persists outputs to `runs/<merchant_lower>/base/baseline/<date>_run_<NN>/`: `day_on_day.csv`, `daily_summary.csv`, `final_grid.csv`, `meta.json`, `mab_optimizer.log`. **Then automatically compares to prod day-on-day** and writes `comparison_to_prod.csv` + `.md` into the same run dir. Stdout shows: overall + per-arm + per-(cell, arm) summary + **decision parity (per-cell V1 outcomes: prod vs sim)**, plus a two-line PASS / DECISION PARITY summary. (Phase 4 will split this into `evaluation/scoring.py` + `viz/simulation_card.py` writing `scoring.json` + `simulation_card.html`.)
 
 ### Verify an archetype against its source merchant
 
@@ -153,8 +171,10 @@ Aggregate-window fidelity (CR ±2pp, prepaid ±2pp, cell-distribution L1 < 0.05,
 
 ```bash
 python scripts/compare_to_prod.py --merchant TMC
-# uses the most recent runs/<merchant_lower>/<timestamp>/ unless --run-dir is passed
+# uses the most recent runs/<merchant_lower>/<date>_run_<NN>/ unless --run-dir is passed
 ```
+
+**Both sides are truncated to the merchant's `experiment_end_date`** (config-driven) before comparing — so an N-day sim against a 15-day prod window measures the same 15 days on both sides, not 15 days of prod vs N days of sim. Without that truncation, `control_traffic_share` failed for any sim run longer than the prod window because extra sim days let V1 converge more cells to control.
 
 Writes `comparison_to_prod.csv` and `comparison_to_prod.md` into the run dir with five tables:
 1. **overall** — total volumes, aggregate CR, aggregate prepaid_rate, control share. PASS at ±2pp CR / ±2pp prepaid / ±3pp share.
@@ -183,38 +203,37 @@ Two stages — designing the spec from prod data, then materializing variant arc
 # 1. Confirm base sanity is green BEFORE generating variants:
 pytest archetype_lab/tests/test_sanity.py -v
 
-# 2. Design 5 mixed variants from prod data + write spec + visualization grid:
+# 2. Design a graded ladder of variants from prod data + write spec + visualization grid:
 python -m archetype_lab.cli.design_variants --merchant TMC
 #    writes data/TMC/variants_spec.json
-#    writes data/TMC/variant_winners_grid.csv (27 rows × 5 variant columns + baseline)
+#    writes data/TMC/variant_winners_grid.csv (27 rows × 6 variant columns)
 
-# 3. Materialize variant archetypes from the spec:
+# 3. Materialize variant archetypes from the spec (swap-based; no uplift):
 python -m archetype_lab.cli.make_variants --merchant TMC --force
-#    writes archetypes/tmc/variants/<name>.json for each entry
+#    writes archetype_lab/archetypes/tmc/variants/<name>.json for each entry
 ```
 
-**`design_variants.py` does the data-driven heavy lifting.** It reads the merchant's prod day-on-day file, computes per-(cell, action) orders + CR over the experiment window, and produces 5 mixed variant patterns:
+**`design_variants.py` produces a graded difficulty ladder.** It reads the merchant's prod day-on-day file, computes per-(cell, action) orders + CR over the experiment window, picks a per-cell "honest baseline" winner (highest-CR arm gated by `K = min_orders_for_convergence`, with merchant-wide-best fallback for sparse cells), and produces a 6-entry ladder:
 
-| variant | winner-per-cell rule | lift_pp |
-|---|---|---|
-| `baseline_projected` | per-cell, winner = arm with highest observed CR (projected forward when sample is below `min_orders_for_convergence`) | +2pp |
-| `anti_baseline` | per-cell, winner = treatment arm with the LOWEST CR (stress-test: can a rule promote an underperformer?) | +2.5pp |
-| `s1_correlated` | winner depends only on S1 value (L/M/H → 3 different arms) | +3pp |
-| `s2_correlated` | winner depends only on S2 value (L/M/H → 3 different arms) | +2.5pp |
-| `round_robin_balanced` | 4 treatment arms cycle across cells by volume rank — each treatment wins ~7 cells | +3pp |
+| variant | flipped cells vs baseline |
+|---|---|
+| `baseline_projected` | 0 (the V0 reference) |
+| `variant_1_diff2` | 2 |
+| `variant_2_diff4` | 3 |
+| `variant_3_diff6` | 6 |
+| `variant_4_diff8` | 8 |
+| `variant_5_diff10` | 10 |
 
-The resulting `variant_winners_grid.csv` is the visualization. One row per cell, columns: `S1,S2,S3, cell_total_requests, cell_total_orders, cell_min_arm_orders, low_confidence, baseline_winner, baseline_winner_cr, baseline_winner_orders, V1_baseline_projected, V2_anti_baseline, V3_s1_correlated, V4_s2_correlated, V5_round_robin_balanced`. `low_confidence=TRUE` flags cells where any arm has <`min_orders_for_convergence` orders in the prod window — for TMC, that's 25/27 cells, so the baseline column is mostly projection. The grid lets you see the entire variant design at a glance and audit which cells pick which winners.
-
-To customize the patterns, edit the `S1_CORRELATED` / `S2_CORRELATED` / `ROUND_ROBIN_ARMS` / `VARIANT_LIFTS` dicts at the top of `archetype_lab/cli/design_variants.py` and re-run.
+`V1 ⊂ V2 ⊂ V3 ⊂ V4 ⊂ V5` by construction — each level is a prefix of the same V5 flip sequence (stratified across 3 volume tiers, deterministic seed; alternates assigned by global round-robin so the 4 treatment arms spread across the 10 flips). The resulting `variant_winners_grid.csv` is the human-readable view: 27 rows, columns `S1,S2,S3, cell_total_requests, cell_total_orders, cell_min_arm_orders, qualifying_arm_count, projection_source, baseline_winner_cr, baseline_winner_orders, V0_baseline, V1_diff2, V2_diff4, V3_diff6, V4_diff8, V5_diff10, flipped_in`. `projection_source = merchant_wide_fallback` flags cells where no arm met the K-gate — for TMC, that's 24/27 cells, so the baseline column is mostly fallback. To re-grade the ladder, edit `VARIANT_DIFF_COUNTS` / `STRATIFICATION_SEED` at the top of `archetype_lab/cli/design_variants.py` and re-run.
 
 Spec format (machine-readable, hand-editable if you prefer):
 
 ```json
 {
   "variants": [
-    {"name": "X", "winner": [1, 1], "lift_pp": 0.02},
-    {"name": "Y", "winners": {"L,L,L": [0, 1], "*": [1, 0]}, "lift_pp": 0.03},
-    {"name": "Z", "winners": {"L,L,L": ["control","control"], "...": []}, "lift_pp": 0.025}
+    {"name": "X", "winner": [1, 1]},
+    {"name": "Y", "winners": {"L,L,L": [0, 1], "*": [1, 0]}},
+    {"name": "Z", "winners": {"L,L,L": ["control","control"], "...": []}}
   ]
 }
 ```
@@ -222,19 +241,53 @@ Spec format (machine-readable, hand-editable if you prefer):
 - `winner: [a1, a2]` — uniform shorthand: every cell gets this winner.
 - `winners: {...}` — per-cell map keyed `"S1,S2,S3"`; `"*"` is the default for unlisted cells.
 - Treatment arms: `[0|1, 0|1]`. Control: `["control", "control"]`.
-- `lift_pp` — strictly > 0; absolute probability units (0.02 = +2pp).
+- **No `lift_pp` field.** The variant generator is swap-based: in cells where the spec winner differs from the base's top-CR arm, it swaps their CR + prepaid (preserving total CR mass per cell); other cells copy from base verbatim.
 
 **Variants are gated.** Neither `design_variants.py` nor `make_variants.py` enforces sanity-test pass — the user is responsible for running `pytest archetype_lab/tests/test_sanity.py` and confirming green before generating variants. Otherwise downstream "rule X converges in N days" claims rest on an unverified simulator.
 
 ### Run a variant through V1 (no prod comparison)
 
 ```bash
-python scripts/run_variants.py --merchant TMC                                  # all variants in archetypes/tmc/variants/
+python scripts/run_variants.py --merchant TMC                                  # all variants in archetype_lab/archetypes/tmc/variants/
 python scripts/run_variants.py --merchant TMC --variant baseline_projected
-# optional: --max-days (default 60), --seed, --start-date
+# optional: --max-days, --seed, --start-date, --rule, --sufficing-threshold
 ```
 
-Per-variant output: `runs/<merchant_lower>/variants/<variant_name>/<timestamp>/{day_on_day,daily_summary,final_grid,meta,mab_optimizer.log}`. **No `comparison_to_prod` step** — variants are synthetic, the variant's own `provenance.variant_winner_per_cell` + `variant_lift_pp` are the ground truth for downstream convergence-rule scoring.
+Per-variant output: `runs/<merchant_lower>/variants/<variant_name>/<date>_run_<NN>/{day_on_day,daily_summary,final_grid,meta,mab_optimizer.log}`. With `--rule <name>` output goes one level deeper under `<variant>/<rule>/<date>_run_<NN>/`. **No `comparison_to_prod` step** — variants are synthetic, the variant's own `provenance.variant_winner_per_cell` + `provenance.variant_flipped_cells` are the ground truth for downstream convergence-rule scoring.
+
+`--sufficing-threshold` defaults to the merchant's prod V1 `sufficing_threshold`, so the baseline column reflects today's actual V1 behavior on the variant. Pass an explicit value (e.g. `--sufficing-threshold -1.0` to fully bypass) to relax the sufficing gate when isolating CR-only behavior.
+
+### Visualize convergence-rule results (HTML cards)
+
+The `viz/` package renders self-contained HTML cards over the existing CSV/MD outputs — Plotly via CDN, no extra build step, no install (plotly is already importable). All three cards read the same per-(variant × rule) data and answer one of three questions.
+
+```bash
+# A. Per (variant × rule) — drill-down into one run
+python -m viz.cli.rule_eval_card --merchant TMC --variant baseline_projected --rule hard_stop
+# writes runs/variants/<m_lower>/<variant>/<rule>/<latest_ts>/rule_eval_card.html
+# sections: headline (ΔCR/ΔPrepaid vs variant baseline), daily CR+Prepaid time series,
+#   27-cell parity heatmap (rule winner vs V1-baseline winner), per-arm bars, parity table
+
+# B. Per rule across one merchant's variants — speed×CR trade-off fan-out
+python -m viz.cli.variant_comparison_card --merchant TMC --rule hard_stop
+# writes runs/variants/<m_lower>/_summary/<ts>/variant_comparison_card_<rule>.html
+# headline scatter: x=days_to_convergence, y=ΔCR_pp, color=ΔPrepaid_pp, one point per variant.
+# Then per-variant aggregate bars + parity-rate bars + mini 27-cell parity heatmaps.
+
+# C. Per merchant across all rules — the leaderboard
+python -m viz.cli.merchant_leaderboard_card --merchant TMC
+# writes runs/variants/<m_lower>/_summary/<ts>/merchant_leaderboard_card.html
+# leaderboard table (rules × stats), rule-level tradeoff scatter, rules×variants ΔCR heatmap.
+
+# D. Per merchant-variant — all rules side-by-side for ONE (merchant, variant)
+python -m viz.cli.variant_rules_card --merchant TMC --variant baseline_projected
+# writes runs/variants/<m_lower>/<variant>/variant_rules_card.html
+# rules-comparison table with V1-baseline reference row, tradeoff scatter,
+#   27-cell winner table (V1 + each rule + ground truth, mismatches highlighted),
+#   daily CR + Prepaid time series with all runs overlaid.
+```
+
+All three cards: ground truth and decision-parity math come from `scripts/compare_rule_to_baseline.py`; aggregate CR/Prepaid math comes from `scripts/rule_performance.py:_aggregate`. The shared Plotly helpers live in `viz/_chart_utils.py`. **Cross-merchant rollup** (rule R across multiple merchants) is not built — blocked on having more than TMC onboarded.
 
 ## V1 reference
 
@@ -244,19 +297,32 @@ V1 lives at `../MAB_prod/mab_production_code_redesigned.py`, **read-only**. Thre
 2. `update_arm(experiment_state, metrics_df, optimizing_threshold, sufficing_threshold)` → `(new_state, results_dict)`. Daily ingest: accumulates per-arm requests/orders, eliminates arms failing thresholds, redistributes traffic, sets `state['status']`.
 3. `get_experiment_info(state, info_type)` — read-only summary/best-actions/production queries.
 
-Convergence (per signal group) requires: all candidates ≥ `min_orders_for_convergence` + control ≥ same threshold; at least one arm beats control by `optimizing_threshold` on the optimizing metric AND by `sufficing_threshold` on the sufficing metric. V1 marks `status="completed"` when *all* signal groups have decided.
+Convergence (per signal group) requires: all candidate arms with enough samples meet `orders ≥ min_orders_for_convergence` AND control ≥ same threshold. V1 then **eliminates** any treatment arm that either (a) fails the optimizing check `treatment_opt − control_opt ≥ +optimizing_threshold` or (b) fails the sufficing **guardrail** `treatment_suf − control_suf ≥ −sufficing_threshold` (i.e. treatment is killed only if its sufficing metric *drops* by more than the threshold). Among the surviving non-control arms that pass both checks vs control, V1 picks the highest-optimizing arm as the winner. If no treatment survives, V1 ships control-only. The whole experiment is marked `status="completed"` when *all* signal groups have decided. Source: `../MAB_prod/mab_production_code_redesigned.py:1794` (elimination), `:1844` (single-arm convergence), `:1869` (multi-arm convergence).
 
 **TMC's prod V1 config** (the one this repo's defaults match), recorded in `data/TMC/config.json`: `optimizing_metric="conversion_rate"`, `sufficing_metric="prepaid"`, `optimizing_threshold=1pp` (= 0.01), `sufficing_threshold=1.5pp` (= 0.015), `min_orders_for_convergence=200`, `control_population_percentage=0.2`. Other merchants will have different settings — record them in `data/<merchant>/config.json` and the scripts pick them up automatically. CLI flags on `run_baseline.py` (e.g. `--optimizing-threshold`) are still available for one-off overrides.
 
-### Sufficing-metric semantics: deployed-V1 vs intended
+### Sufficing-metric semantics
 
-The deployed V1 evaluates an arm's sufficing metric as a **positive-improvement requirement** — `(treatment − control) ≥ +sufficing_threshold` (see `../MAB_prod/mab_production_code_redesigned.py:1796` elimination check, `:1845` and `:1871` success checks). The **original docstring intent** (`:1551`: "Minimum improvement over control") was a **guardrail** — sufficing_threshold was meant to be applied with the opposite sign convention, allowing any treatment that doesn't drop sufficing by more than the threshold. The two interpretations got conflated when the operator was ported into code; the deployed behavior is positive-improvement, not guardrail.
+V1 (and `simulator/rules/base.py:evaluate_v1_decision`) both use **guardrail** sufficing semantics: a treatment is killed *only if* its sufficing metric drops by more than `sufficing_threshold` below control (`treatment − control < −sufficing_threshold`). Equal-or-better passes; small drops within the guardrail pass. Inline comments at `../MAB_prod/mab_production_code_redesigned.py:1796`, `:1846`, `:1873` confirm this is the intended behavior.
 
-The practical consequence on TMC: prepaid_rate is essentially flat across all arms (~99% with deltas <1pp). Under the intended guardrail every arm passes; under the deployed rule no treatment clears the +1.5pp positive bar, so V1 eliminates all treatments and ships control. This is the dominant reason 25/27 TMC cells stay `in_progress` or converge to `control_only`.
+This was not always the case. A prior implementation used positive-improvement semantics (`treatment − control ≥ +sufficing_threshold`), which on TMC eliminated every treatment because prepaid is ~99% flat across arms (no treatment could clear a +1.5pp positive bar). V1 has since been updated; both V1 and the rules module now agree on guardrail. CLAUDE.md history may still surface that older framing.
 
-Implication for the variant pipeline: `data/<merchant>/variant_winners_grid.csv:baseline_winner` picks the arm with highest CR per cell (effectively reflecting the intended guardrail semantics — no arm in TMC drops prepaid enough to be screened out). It can therefore disagree with `comparison_to_prod.md:decision_parity` (which reflects deployed V1's actual decision). Both views are correct in their own world; the disagreement is the docstring/implementation gap, not a bug in either artifact. V1 stays read-only — this is a property to bear in mind, not a fix-V1 task.
+**Knock-on for variant runs.** The swap-based variant generator (`archetype_lab/variants.py`) permutes CR + prepaid between arms; it does not introduce per-arm prepaid heterogeneity. Variant prepaid stays near-flat. Under guardrail sufficing with the merchant's prod threshold (1.5pp for TMC), this passes trivially → V1 finds CR-based winners. Under a *stricter* threshold like `sufficing_threshold=0.0`, the sufficing check requires `treatment_prepaid ≥ control_prepaid` exactly, which sampling noise breaks ~50% of the time → V1 ends up shipping control. If the variant baseline column is unexpectedly full of `control,control`, check that `--sufficing-threshold` on the variant run wasn't tightened below the merchant's prod value.
 
 We don't modify V1 — the whole point of running V2 against the same V1 is so that any V2 wins are apples-to-apples.
+
+### V1 grid column names — the cum vs day gotcha
+
+V1's experiment grid has **two distinct metric columns**:
+
+- **Uppercase `CR` / `Prepaid`** — cumulative rates, maintained by V1's `update_arm` each day. Source of truth for "what's this arm's running CR / prepaid-rate?" Populated throughout the run; visible in `final_grid.csv`.
+- **Lowercase `conversion_rate` / `prepaid`** — the day's input rates from `metrics_df`. V1 reads them in, accumulates, then leaves them transient. In `state["grid"]` mid-run they're 0 between updates; in `final_grid.csv` they're 0 at run end.
+
+The merchant config's `optimizing_metric="conversion_rate"` / `sufficing_metric="prepaid"` (lowercase) is the correct name for daily input but a **foot-gun for reading cumulative rates from the grid**. The convergence rules and offline projection layer all use V1's threshold rule (`evaluate_v1_decision`) which reads from the configured metric column — if the caller hands it the grid directly without bridging, it reads 0 from the lowercase column → no treatment ever beats control by 1pp → ships `("control", "control")`.
+
+**The bridge:** `simulator.rules.base.coalesce_cum_rates(df, optimizing_metric=..., sufficing_metric=...)` overwrites the configured-name column with values from the uppercase column (or computes from cum-counts when uppercase is absent, e.g., in tests). Idempotent: if the lowercase column already has non-zero values, it's a no-op. Called in `hard_stop.apply`, `traffic_convergence.apply`, and `scripts/compare_rule_to_baseline._terminal_state_from_final_grid`. `long_tail_projection` doesn't need it — its `_aggregate_per_arm` recomputes rates from cum-counts before the threshold call.
+
+Diagnostic: if every variant + every rule + every cell projects to `("control","control")` in `convergence_similarity.csv` / `net_outcome.csv`, the threshold rule is reading 0 from a stale column. Check that the rule's call site uses `coalesce_cum_rates` before `evaluate_v1_decision`.
 
 ## Glossary
 

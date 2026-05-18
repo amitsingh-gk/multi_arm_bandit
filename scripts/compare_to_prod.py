@@ -77,9 +77,11 @@ def _load_prod(path: Path, end_date: Optional[date]) -> pd.DataFrame:
     return out
 
 
-def _load_sim(path: Path) -> pd.DataFrame:
+def _load_sim(path: Path, end_date: Optional[date]) -> pd.DataFrame:
     df = pd.read_csv(path)
     df["date"] = pd.to_datetime(df["date"]).dt.date
+    if end_date is not None:
+        df = df[df["date"] <= end_date]
     sigs = df["signals_json"].map(_parse_signals)
     acts = df["actions_json"].map(_parse_actions)
     out = pd.DataFrame({
@@ -362,7 +364,7 @@ def compare_run_to_prod(
     if not sim_csv.exists():
         raise FileNotFoundError(f"missing {sim_csv}")
     prod = _load_prod(prod_csv, experiment_end_date)
-    sim = _load_sim(sim_csv)
+    sim = _load_sim(sim_csv, experiment_end_date)
 
     overall = _build_overall(prod, sim)
     per_arm = _build_per_arm(prod, sim)
@@ -384,6 +386,7 @@ def compare_run_to_prod(
         f"- Run dir: `{run_dir}`\n"
         f"- Sim file: `{sim_csv.name}`\n"
         f"- Prod file: `{prod_csv.name}` (filtered to date ≤ {experiment_end_date})\n"
+        f"- Sim filtered to the same window (date ≤ {experiment_end_date}) — apples-to-apples\n"
         f"- Tolerances: CR ±{CR_TOL*100:.0f}pp, Prepaid ±{PREPAID_TOL*100:.0f}pp, "
         f"share ±{SHARE_TOL*100:.0f}pp\n\n"
     )

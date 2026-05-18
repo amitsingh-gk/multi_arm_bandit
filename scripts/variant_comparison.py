@@ -31,7 +31,7 @@ from simulator.archetype import Archetype
 CONVERGED_TREATMENT_PP = 0.79
 CONVERGED_CONTROL_PP = 0.99
 
-TS_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
+from shared.paths import RUN_NAME_PATTERN as TS_PATTERN  # noqa: E402
 
 
 def _latest_ts_dir(parent: Path) -> Optional[Path]:
@@ -179,7 +179,7 @@ def main() -> None:
     if args.baseline_run is not None:
         base_run_dir = Path(args.baseline_run)
     else:
-        base_run_dir = _latest_ts_dir(REPO / "runs" / merchant_lower)
+        base_run_dir = _latest_ts_dir(cfg.runs_dir)
     if base_run_dir is None or not (base_run_dir / "final_grid.csv").exists():
         raise SystemExit(
             f"No base baseline run found for {args.merchant}. Run "
@@ -202,8 +202,11 @@ def main() -> None:
     grid = build_winners_grid(cfg, base_run_dir, variant_specs)
     metrics = build_overall_metrics(base_run_dir, variant_specs)
 
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
-    out_dir = cfg.variant_runs_dir / "_summary" / ts
+    from shared.paths import next_run_name
+    summary_root = cfg.variant_runs_dir / "_summary"
+    summary_root.mkdir(parents=True, exist_ok=True)
+    ts = next_run_name(summary_root)
+    out_dir = summary_root / ts
     out_dir.mkdir(parents=True, exist_ok=True)
 
     grid_path = out_dir / "winners_grid.csv"

@@ -113,7 +113,6 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
         "n_flipped_cells": 0,
@@ -233,7 +232,6 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
         "n_flipped_cells": 2,
@@ -328,8 +326,8 @@
           1
         ],
         "M,H,M": [
-          0,
-          0
+          1,
+          1
         ],
         "M,L,H": [
           1,
@@ -356,15 +354,13 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
-        "n_flipped_cells": 4,
+        "n_flipped_cells": 3,
         "flipped_cells": [
           "H,M,H",
           "L,H,M",
-          "L,L,H",
-          "M,H,M"
+          "L,L,H"
         ],
         "stratification_seed": 0
       }
@@ -481,7 +477,6 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
         "n_flipped_cells": 6,
@@ -608,7 +603,6 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
         "n_flipped_cells": 8,
@@ -737,7 +731,6 @@
           1
         ]
       },
-      "lift_pp": 0.025,
       "provenance": {
         "K": 200,
         "n_flipped_cells": 10,

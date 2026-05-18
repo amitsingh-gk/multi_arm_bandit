@@ -6,7 +6,7 @@ Usage:
     python scripts/run_baseline.py --merchant PlumGoodness --start-date 2026-04-01
 
 Reads `data/<merchant>/config.json` for V1 prod settings, the SPG csv from the
-same folder, and the fitted archetype from `archetypes/<merchant_lower>.json`.
+same folder, and the fitted archetype from `archetype_lab/archetypes/<merchant_lower>/base.json`.
 Persists per-run output to `runs/<merchant_lower>/<timestamp>/` and auto-runs
 the comparison vs the merchant's prod day-on-day file.
 
@@ -121,10 +121,11 @@ def _write_daily_summary(audit_log, *, start_date: date_cls, path: Path) -> None
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--merchant", required=True, help="Merchant folder under data/")
-    parser.add_argument("--max-days", type=int, default=15)
+    parser.add_argument("--max-days", type=int, default=None,
+                        help="Default: no cap — run until V1 status='completed' or the 2000-day safety ceiling.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--archetype", type=Path, default=None,
-                        help="Override archetype path. Defaults to archetypes/<merchant_lower>.json.")
+                        help="Override archetype path. Defaults to archetype_lab/archetypes/<merchant_lower>/base.json.")
     parser.add_argument("--spg", type=Path, default=None,
                         help="Override SPG csv path. Defaults to data/<merchant>/spg.csv.")
     parser.add_argument("--optimizing-threshold", type=float, default=None,
@@ -159,7 +160,8 @@ def main() -> None:
             f"Run: python scripts/fit_archetype.py --merchant {args.merchant}"
         )
 
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
+    from shared.paths import next_run_name
+    ts = next_run_name(cfg.runs_dir)
     run_dir = cfg.runs_dir / ts
     run_dir.mkdir(parents=True, exist_ok=True)
 

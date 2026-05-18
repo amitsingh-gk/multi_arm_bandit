@@ -13,6 +13,7 @@ from shared.archetype_schema import Archetype
 from .base import (
     ConvergenceRule,
     cell_grid,
+    coalesce_cum_rates,
     evaluate_v1_decision,
     force_terminate_cell,
     list_signal_tuples,
@@ -63,6 +64,11 @@ class HardStop(ConvergenceRule):
             if sig in converged:
                 continue
             sub = cell_grid(state, sig)
+            sub = coalesce_cum_rates(
+                sub,
+                optimizing_metric=self.optimizing_metric,
+                sufficing_metric=self.sufficing_metric,
+            )
             winner = evaluate_v1_decision(
                 sub,
                 action_names=action_names,

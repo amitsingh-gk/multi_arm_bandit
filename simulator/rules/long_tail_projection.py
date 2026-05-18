@@ -45,7 +45,7 @@ class LongTailProjection(ConvergenceRule):
     def __init__(
         self,
         *,
-        top_n: int = 5,
+        top_n: int = 4,
         optimizing_metric: str = "conversion_rate",
         sufficing_metric: str = "prepaid",
         optimizing_threshold: float = 0.01,

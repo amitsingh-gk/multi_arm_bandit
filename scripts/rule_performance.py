@@ -31,7 +31,7 @@ from simulator import load_merchant_config
 
 
 RULE_NAMES = ["hard_stop", "traffic_convergence", "long_tail_projection"]
-TS_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
+from shared.paths import RUN_NAME_PATTERN as TS_PATTERN  # noqa: E402
 
 
 def _latest_ts_dir(parent: Path) -> Optional[Path]:
@@ -132,8 +132,11 @@ def main() -> None:
     dcr_wide = _wide_table(long_df.assign(),  "ΔCR_pp").reset_index()
     dprepaid_wide = _wide_table(long_df, "ΔPrepaid_pp").reset_index()
 
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
-    out_dir = cfg.variant_runs_dir / "_summary" / ts
+    from shared.paths import next_run_name
+    summary_root = cfg.variant_runs_dir / "_summary"
+    summary_root.mkdir(parents=True, exist_ok=True)
+    ts = next_run_name(summary_root)
+    out_dir = summary_root / ts
     out_dir.mkdir(parents=True, exist_ok=True)
     long_df.to_csv(out_dir / "rule_performance.csv", index=False)
 

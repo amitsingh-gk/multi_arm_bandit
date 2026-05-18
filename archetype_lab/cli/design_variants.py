@@ -20,7 +20,7 @@ so the user can audit how much of the baseline rests on real data.
 Variant ladder (V1..V5 flip a strict prefix of a single, monotone V5 list):
 
   V1_diff2    2 cells differ from baseline
-  V2_diff4    4 cells differ
+  V2_diff4    3 cells differ
   V3_diff6    6 cells differ
   V4_diff8    8 cells differ
   V5_diff10  10 cells differ
@@ -31,6 +31,10 @@ and the V5 sequence interleaves tiers so prefix slices stay tier-mixed. Each
 flipped cell's new winner is one of the "other treatment" arms (3 candidates,
 or 4 if baseline winner is control), cycled in a global round-robin so the
 alternates spread across the V5 flip list.
+
+No synthetic uplift is applied. Variants permute the base archetype's
+per-(cell, action) observed CR/prepaid by swapping the cell's top-CR arm with
+the spec winner — total CR mass per cell is preserved (see archetype_lab.variants).
 """
 from __future__ import annotations
 
@@ -58,12 +62,11 @@ Arm = Tuple
 
 VARIANT_DIFF_COUNTS: List[Tuple[str, int]] = [
     ("variant_1_diff2", 2),
-    ("variant_2_diff4", 4),
+    ("variant_2_diff4", 3),
     ("variant_3_diff6", 6),
     ("variant_4_diff8", 8),
     ("variant_5_diff10", 10),
 ]
-UNIFORM_LIFT_PP: float = 0.025
 STRATIFICATION_SEED: int = 0
 TREATMENT_ARMS: List[Arm] = [(0, 0), (0, 1), (1, 0), (1, 1)]
 
@@ -254,7 +257,6 @@ def _write_spec(path: Path, variants: List[Dict[str, object]], K: int, seed: int
         out_doc["variants"].append({
             "name": v["name"],
             "winners": winners_json,
-            "lift_pp": UNIFORM_LIFT_PP,
             "provenance": {
                 "K": K,
                 "n_flipped_cells": len(v["flipped_cells"]),
@@ -367,7 +369,7 @@ def main() -> None:
         flip_count = len(v["flipped_cells"])
         flip_arms = Counter(_arm_to_str(v["winners"][c]) for c in v["flipped_cells"])
         flip_desc = ", ".join(f"{a}×{n}" for a, n in flip_arms.most_common()) or "(none)"
-        print(f"  {v['label']:14s}  lift={UNIFORM_LIFT_PP:.4f}  flipped={flip_count:>2}  alt-arms: {flip_desc}")
+        print(f"  {v['label']:14s}  flipped={flip_count:>2}  alt-arms: {flip_desc}")
 
     v5_flip_arms = [arm_assignments[c] for c in v5_flip_sequence]
     distinct_arms = sorted({_arm_to_str(a) for a in v5_flip_arms})
