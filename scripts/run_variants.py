@@ -41,6 +41,7 @@ from simulator import load_merchant_config
 from simulator.archetype import Archetype
 from simulator.runner import run_simulation
 from simulator.rules import RULE_REGISTRY, ConvergenceRule
+from shared.sizes import SIZES, DEFAULT_SIZE, scale_archetype
 
 
 def _redirect_v1_log(run_dir: Path) -> Path:
@@ -177,13 +178,15 @@ def _run_one_variant(
     sufficing_threshold: float,
     rule_name: Optional[str] = None,
     eval_horizon: Optional[int] = None,
+    size: str = DEFAULT_SIZE,
 ) -> Path:
     from shared.paths import next_run_name
     variant_name = variant_path.stem
+    variant_runs_root = cfg.variant_runs_dir_for(size)
     if rule_name is None:
-        parent = cfg.variant_runs_dir / variant_name
+        parent = variant_runs_root / variant_name
     else:
-        parent = cfg.variant_runs_dir / variant_name / rule_name
+        parent = variant_runs_root / variant_name / rule_name
     parent.mkdir(parents=True, exist_ok=True)
     ts = next_run_name(parent)
     run_dir = parent / ts
@@ -194,7 +197,8 @@ def _run_one_variant(
     experiment_id = str(uuid.uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
 
-    arch = Archetype.from_json(variant_path)
+    arch_unscaled = Archetype.from_json(variant_path)
+    arch = scale_archetype(arch_unscaled, size)
     result = run_simulation(
         archetype=arch,
         max_days=max_days,
@@ -224,9 +228,13 @@ def _run_one_variant(
 
     rule_actions_count = sum(len(a.get("rule_actions", [])) for a in result["audit_log"])
     rule_action_days = [a["day"] for a in result["audit_log"] if a.get("rule_actions")]
+    size_prov = arch.provenance.get("size", {})
     meta = {
         "merchant": arch.merchant_name,
         "merchant_id": arch.merchant_id,
+        "size": size,
+        "size_target_volume": size_prov.get("target_volume"),
+        "size_scale_factor": size_prov.get("factor"),
         "variant_name": variant_name,
         "variant_archetype_path": str(variant_path),
         "variant_of": arch.provenance.get("variant_of"),
@@ -287,6 +295,12 @@ def main() -> None:
                              "semantics). Defaults to the merchant's prod V1 sufficing_threshold so "
                              "the baseline column reflects real V1 behavior. Pass a small or negative "
                              "value to bypass the sufficing check for testing.")
+    parser.add_argument("--size", default=DEFAULT_SIZE, choices=sorted(SIZES),
+                        help=f"Merchant-size tier; scales daily volume to a target req/day "
+                             f"(small={SIZES['small']:.0f}, medium={SIZES['medium']:.0f}, "
+                             f"large={SIZES['large']:.0f}). Default '{DEFAULT_SIZE}' preserves "
+                             f"the legacy path runs/<m>/variants/. Other sizes write to "
+                             f"runs/<m>/sizes/<size>/variants/.")
     args = parser.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
@@ -322,6 +336,7 @@ def main() -> None:
             sufficing_threshold=sufficing_threshold,
             rule_name=args.rule,
             eval_horizon=args.eval_horizon,
+            size=args.size,
         )
 
 

@@ -82,6 +82,26 @@ class MerchantConfig:
         """
         return self.merchant_dir.parent.parent / "runs" / self.merchant_dir.name.lower() / "variants"
 
+    def _size_root(self, size: str) -> Path:
+        """Per-size subroot under runs/<merchant>/.
+
+        size='medium' returns the existing top-level merchant runs dir so
+        pre-size-tier runs remain visible without migration. Other sizes nest
+        under runs/<merchant>/sizes/<size>/.
+        """
+        merchant_runs = self.merchant_dir.parent.parent / "runs" / self.merchant_dir.name.lower()
+        if size == "medium":
+            return merchant_runs
+        return merchant_runs / "sizes" / size
+
+    def runs_dir_for(self, size: str) -> Path:
+        """Size-aware analogue of runs_dir. Default size='medium' = legacy path."""
+        return self._size_root(size) / "base" / "baseline"
+
+    def variant_runs_dir_for(self, size: str) -> Path:
+        """Size-aware analogue of variant_runs_dir. Default size='medium' = legacy path."""
+        return self._size_root(size) / "variants"
+
 
 def _resolve_merchant_dir(merchant: str, repo_root: Path) -> Path:
     """Resolve data/<merchant>/ case-insensitively."""

@@ -35,6 +35,7 @@ from simulator import load_merchant_config
 from simulator.archetype import Archetype
 from simulator.runner import run_simulation
 from scripts.compare_to_prod import compare_run_to_prod
+from shared.sizes import SIZES, DEFAULT_SIZE, scale_archetype
 
 
 def _redirect_v1_log(run_dir: Path) -> Path:
@@ -136,6 +137,12 @@ def main() -> None:
                         help="ISO date for Day 1. Defaults to merchant's experiment_start_date.")
     parser.add_argument("--no-compare", action="store_true",
                         help="Skip auto-comparison vs prod (e.g. for synthetic merchants with no prod truth).")
+    parser.add_argument("--size", default=DEFAULT_SIZE, choices=sorted(SIZES),
+                        help=f"Merchant-size tier; scales daily volume to a target req/day "
+                             f"(small={SIZES['small']:.0f}, medium={SIZES['medium']:.0f}, "
+                             f"large={SIZES['large']:.0f}). Default '{DEFAULT_SIZE}' preserves "
+                             f"the legacy path runs/<m>/base/baseline/. Other sizes write to "
+                             f"runs/<m>/sizes/<size>/base/baseline/.")
     args = parser.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
@@ -161,15 +168,18 @@ def main() -> None:
         )
 
     from shared.paths import next_run_name
-    ts = next_run_name(cfg.runs_dir)
-    run_dir = cfg.runs_dir / ts
+    runs_root = cfg.runs_dir_for(args.size)
+    runs_root.mkdir(parents=True, exist_ok=True)
+    ts = next_run_name(runs_root)
+    run_dir = runs_root / ts
     run_dir.mkdir(parents=True, exist_ok=True)
 
     log_path = _redirect_v1_log(run_dir)
     experiment_id = str(uuid.uuid4())
 
     started_at = datetime.now(timezone.utc).isoformat()
-    arch = Archetype.from_json(archetype_path)
+    arch_unscaled = Archetype.from_json(archetype_path)
+    arch = scale_archetype(arch_unscaled, args.size)
     result = run_simulation(
         archetype=arch,
         max_days=args.max_days,
@@ -200,9 +210,13 @@ def main() -> None:
     final_grid_csv = run_dir / "final_grid.csv"
     result["final_state"]["grid"].to_csv(final_grid_csv, index=False)
 
+    size_prov = arch.provenance.get("size", {})
     meta = {
         "merchant": arch.merchant_name,
         "merchant_id": arch.merchant_id,
+        "size": args.size,
+        "size_target_volume": size_prov.get("target_volume"),
+        "size_scale_factor": size_prov.get("factor"),
         "experiment_id": experiment_id,
         "archetype_path": str(archetype_path),
         "spg_path": str(spg_path),
