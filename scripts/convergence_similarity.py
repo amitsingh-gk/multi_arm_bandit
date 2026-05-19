@@ -35,6 +35,7 @@ from scripts.compare_rule_to_baseline import (
     _winner_to_str,
 )
 from shared.paths import RUN_NAME_PATTERN, next_run_name
+from shared.sizes import SIZES, DEFAULT_SIZE
 
 STRATEGIES = ["baseline", "hard_stop", "hard_stop_15d", "hard_stop_7d", "hard_stop_3d", "traffic_convergence", "long_tail_projection"]
 
@@ -60,11 +61,12 @@ def _winner_or_progress(terminal_state: Dict[str, Any]) -> str:
     return _winner_to_str(terminal_state["winner"])
 
 
-def build_matrix(cfg, variants: List[str]) -> pd.DataFrame:
+def build_matrix(cfg, variants: List[str], size: str = DEFAULT_SIZE) -> pd.DataFrame:
     rows: List[Dict[str, Any]] = []
     v1 = cfg.v1
+    variants_root = cfg.variant_runs_dir_for(size)
     for v in variants:
-        variant_root = cfg.variant_runs_dir / v
+        variant_root = variants_root / v
         archetype_path = cfg.variants_dir / f"{v}.json"
         if not archetype_path.exists():
             continue
@@ -234,15 +236,18 @@ def write_markdown(df: pd.DataFrame, merchant: str, out_path: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--merchant", required=True)
+    ap.add_argument("--size", default=DEFAULT_SIZE, choices=sorted(SIZES),
+                    help=f"Merchant-size tier. Default '{DEFAULT_SIZE}' = legacy path "
+                         f"runs/<m>/variants/. Other sizes read runs/<m>/sizes/<size>/variants/.")
     args = ap.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
     spec = json.loads(cfg.variants_spec_path.read_text())
     variants = [e["name"] for e in spec["variants"]]
 
-    df = build_matrix(cfg, variants)
+    df = build_matrix(cfg, variants, size=args.size)
 
-    summary_root = cfg.variant_runs_dir / "_summary"
+    summary_root = cfg.variant_runs_dir_for(args.size) / "_summary"
     summary_root.mkdir(parents=True, exist_ok=True)
     ts = next_run_name(summary_root)
     out_dir = summary_root / ts

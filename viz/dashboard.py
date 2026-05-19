@@ -36,6 +36,7 @@ if str(REPO) not in sys.path:
 from shared.archetype_schema import Archetype  # noqa: E402
 from shared.merchant_config import load_merchant_config  # noqa: E402
 from shared.paths import RUN_NAME_PATTERN, archetype_path, next_run_name  # noqa: E402
+from shared.sizes import SIZES, DEFAULT_SIZE  # noqa: E402
 from viz._chart_utils import (  # noqa: E402
     CELLS_27,
     figure_to_html_chunk,
@@ -47,6 +48,7 @@ from viz._chart_utils import (  # noqa: E402
 
 STRATEGIES = ["baseline", "hard_stop", "hard_stop_15d", "hard_stop_7d", "hard_stop_3d", "traffic_convergence", "long_tail_projection"]
 RULES_ONLY = STRATEGIES[1:]
+SIZE_ORDER = ["small", "medium", "large"]
 # In Section 3a, rule cells are colored match/mismatch vs the baseline winner.
 # The baseline column itself is shown as a neutral reference (no match coloring).
 SIM_REFERENCE_COLS = RULES_ONLY
@@ -69,6 +71,70 @@ def _latest_summary_csv(summary_root: Path, filename: str) -> Optional[Path]:
         if p.is_dir() and RUN_NAME_PATTERN.match(p.name) and (p / filename).exists()
     )
     return cands[-1] if cands else None
+
+
+def _size_summary_root(m_lower: str, size: str) -> Path:
+    """medium reads the legacy path; small/large nest under sizes/<size>/."""
+    if size == "medium":
+        return REPO / "runs" / m_lower / "variants" / "_summary"
+    return REPO / "runs" / m_lower / "sizes" / size / "variants" / "_summary"
+
+
+def _load_size_dfs(m_lower: str) -> Dict[str, Dict[str, Optional[pd.DataFrame]]]:
+    """For each size present on disk, return {'sim': df-or-None, 'net': df-or-None}."""
+    out: Dict[str, Dict[str, Optional[pd.DataFrame]]] = {}
+    for size in SIZE_ORDER:
+        root = _size_summary_root(m_lower, size)
+        sim_csv = _latest_summary_csv(root, "convergence_similarity.csv")
+        net_csv = _latest_summary_csv(root, "net_outcome.csv")
+        if sim_csv is None and net_csv is None:
+            continue
+        out[size] = {
+            "sim": pd.read_csv(sim_csv) if sim_csv else None,
+            "net": pd.read_csv(net_csv) if net_csv else None,
+            "sim_csv": sim_csv,
+            "net_csv": net_csv,
+        }
+    return out
+
+
+def _size_toggle_html(group_id: str, available_sizes: List[str], default: str) -> str:
+    """Render a [small | medium | large] button row that toggles visibility of size-tagged divs.
+
+    Divs to be toggled must have class `size-pane-<group_id>` and a data-size attribute.
+    Default-visible size is shown; others hidden via inline style.
+    """
+    btns = []
+    for s in SIZE_ORDER:
+        if s not in available_sizes:
+            btns.append(f'<button class="sz-btn" disabled title="no data for {s}">{s}</button>')
+        else:
+            active = " active" if s == default else ""
+            btns.append(
+                f'<button class="sz-btn{active}" data-size="{s}" '
+                f"onclick=\"_szToggle('{group_id}', '{s}', this)\">{s}</button>"
+            )
+    return (
+        f'<div class="sz-toggle" data-group="{group_id}">'
+        '<span class="sz-label">size:</span>'
+        + "".join(btns) +
+        "</div>"
+    )
+
+
+_SIZE_TOGGLE_JS = """
+<script>
+function _szToggle(groupId, size, btn) {
+  var panes = document.querySelectorAll('.size-pane-' + groupId);
+  for (var i = 0; i < panes.length; i++) {
+    panes[i].style.display = (panes[i].getAttribute('data-size') === size) ? '' : 'none';
+  }
+  var btns = btn.parentNode.querySelectorAll('.sz-btn');
+  for (var j = 0; j < btns.length; j++) { btns[j].classList.remove('active'); }
+  btn.classList.add('active');
+}
+</script>
+"""
 
 
 # ---------- section 1: archetype fidelity ----------
@@ -260,6 +326,55 @@ def _simulation_section(baseline_run_dir: Path) -> Tuple[str, List[Tuple[str, st
         figure_to_html_chunk(_sim_vs_prod_heatmap(df)),
     ))
     return headline, sections
+
+
+# ---------- section 3 (top): rule × size leaderboard ----------
+
+def _rule_size_leaderboard(net_dfs_by_size: Dict[str, pd.DataFrame]) -> str:
+    """3-rules × N-sizes leaderboard. Each cell shows mean ΔCR_pp and mean days-to-terminate
+    across all variants present for that size. The deciding view for size-conditioned shipping."""
+    sizes = [s for s in SIZE_ORDER if s in net_dfs_by_size]
+    if not sizes:
+        return "<p class=\"caption\">No per-size data yet.</p>"
+
+    rows_html = []
+    rows_html.append('<table class="sim-tbl size-lb">')
+    head = '<tr><th>rule</th>' + "".join(
+        f'<th>{s}<br><span class="lb-target">target {int(SIZES[s])} req/day</span></th>'
+        for s in sizes
+    ) + '</tr>'
+    rows_html.append(head)
+
+    for rule in RULES_ONLY:
+        cells = [f'<td class="rule-name">{rule}</td>']
+        for size in sizes:
+            df = net_dfs_by_size[size]
+            sub = df[df["strategy"] == rule]
+            if sub.empty:
+                cells.append('<td class="inprog">—</td>')
+                continue
+            mean_dcr = float(sub["ΔCR_pp"].mean())
+            days_col = "termination_day" if "termination_day" in sub.columns else "days_run"
+            mean_days = float(sub[days_col].fillna(sub.get("days_run", 0)).mean()) if days_col in sub.columns else float("nan")
+            klass = "match" if mean_dcr > 0 else ("mismatch" if mean_dcr < -0.05 else "")
+            cells.append(
+                f'<td class="{klass}">'
+                f'<strong>{mean_dcr:+.3f}pp</strong>'
+                f'<br><span class="tag">{mean_days:.1f}d mean</span>'
+                f'</td>'
+            )
+        rows_html.append("<tr>" + "".join(cells) + "</tr>")
+    rows_html.append("</table>")
+
+    caption = (
+        '<p class="caption">'
+        'Each cell: mean projected ΔCR_pp (rule − within-variant V1 baseline, steady-state) '
+        'and mean days-to-terminate across that size\'s variants. Green = rule beats V1 on average; '
+        'red = rule loses ≥0.05pp; blank = within noise. '
+        '<strong>The deciding view for size-conditioned rule shipping.</strong>'
+        '</p>'
+    )
+    return caption + "".join(rows_html)
 
 
 # ---------- section 3a: convergence similarity by cell ----------
@@ -698,6 +813,15 @@ table.sim-tbl td.inprog { background: #ececec; color: #777; }
 .legend.match { background: #d8f0d8; }
 .legend.mismatch { background: #f7d4d4; }
 .legend.inprog { background: #ececec; color: #555; }
+.sz-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 4px 0 14px; padding: 4px 6px; background: #f7f9fb; border: 1px solid #e0e6ec; border-radius: 4px; }
+.sz-toggle .sz-label { font-size: 12px; color: #777; padding: 0 6px 0 2px; }
+.sz-btn { font-size: 12.5px; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; padding: 4px 12px; border: 1px solid #ccd2d8; background: #fff; color: #333; cursor: pointer; border-radius: 3px; }
+.sz-btn:hover:not(:disabled):not(.active) { background: #eef2f6; }
+.sz-btn.active { background: #1f77b4; color: #fff; border-color: #1f77b4; }
+.sz-btn:disabled { color: #bbb; background: #f4f4f4; cursor: not-allowed; }
+table.size-lb td { font-size: 13px; padding: 8px 14px; }
+table.size-lb td.rule-name { text-transform: lowercase; }
+table.size-lb .lb-target { font-size: 10.5px; color: #888; font-weight: 400; }
 """
 
 
@@ -725,9 +849,14 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
     archetype = Archetype.from_json(arch_path)
 
     baseline_run = _latest_run_dir(REPO / "runs" / m_lower / "base" / "baseline")
+    # Backwards-compat: section 1/2 + footer still use the medium-sized (legacy) summary paths.
     summary_root = REPO / "runs" / m_lower / "variants" / "_summary"
     sim_csv = _latest_summary_csv(summary_root, "convergence_similarity.csv")
     net_csv = _latest_summary_csv(summary_root, "net_outcome.csv")
+    # New: per-size dataframes for the size-toggled views in sections 3a/3b.
+    size_dfs = _load_size_dfs(m_lower)
+    available_sizes = [s for s in SIZE_ORDER if s in size_dfs]
+    default_size = DEFAULT_SIZE if DEFAULT_SIZE in size_dfs else (available_sizes[0] if available_sizes else DEFAULT_SIZE)
 
     blocks: List[str] = []
 
@@ -751,30 +880,59 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
         sim_headline, sim_blocks,
     ))
 
-    # Section 3a
-    if sim_csv is not None:
-        sim_df = pd.read_csv(sim_csv)
-        sim_h, sim_s = _similarity_section(sim_df)
+    # New Section 3 (top): rule × size leaderboard — the deciding view for size-conditioned shipping.
+    net_dfs_by_size = {s: size_dfs[s]["net"] for s in available_sizes if size_dfs[s].get("net") is not None}
+    if net_dfs_by_size:
+        lb_html = _rule_size_leaderboard(net_dfs_by_size)
+        blocks.append(_wrap_section(
+            "3. Rule × Size Leaderboard",
+            "Mean projected ΔCR_pp and mean days-to-terminate per rule across merchant sizes — the headline view for size-conditioned rule choice.",
+            "",
+            [("", lb_html)],
+        ))
+
+    # Section 3a — per-size convergence similarity panes, size-toggle button group at top.
+    sim_panes_html: List[str] = []
+    sizes_for_3a = [s for s in available_sizes if size_dfs[s].get("sim") is not None]
+    for s in sizes_for_3a:
+        sub_h, sub_blocks = _similarity_section(size_dfs[s]["sim"])
+        pane_body = sub_h + "".join(body for _h, body in sub_blocks)
+        hidden = "" if s == default_size else 'style="display:none"'
+        sim_panes_html.append(
+            f'<div class="size-pane-3a" data-size="{s}" {hidden}>{pane_body}</div>'
+        )
+    if sim_panes_html:
+        toggle = _size_toggle_html("3a", sizes_for_3a, default_size if default_size in sizes_for_3a else sizes_for_3a[0])
+        sim_inner = toggle + "".join(sim_panes_html)
     else:
-        sim_h = headline_block([("convergence_similarity.csv", "missing", "neg")])
-        sim_s = [("", "<p>Run <code>python scripts/convergence_similarity.py --merchant TMC</code>.</p>")]
+        sim_inner = "<p>Run <code>python scripts/convergence_similarity.py --merchant TMC --size &lt;size&gt;</code>.</p>"
     blocks.append(_wrap_section(
         "3a. Convergence Similarity by Cell",
-        "Per signal combination, do the strategies converge to the same winner?",
-        sim_h, sim_s,
+        "Per signal combination, do the strategies converge to the same winner? Toggle merchant size to compare.",
+        "",
+        [("", sim_inner)],
     ))
 
-    # Section 3b
-    if net_csv is not None:
-        net_df = pd.read_csv(net_csv)
-        net_h, net_s = _performance_section(net_df)
+    # Section 3b — per-size performance panes, size-toggle at top. Same pattern.
+    net_panes_html: List[str] = []
+    sizes_for_3b = [s for s in available_sizes if size_dfs[s].get("net") is not None]
+    for s in sizes_for_3b:
+        sub_h, sub_blocks = _performance_section(size_dfs[s]["net"])
+        pane_body = sub_h + "".join(body for _h, body in sub_blocks)
+        hidden = "" if s == default_size else 'style="display:none"'
+        net_panes_html.append(
+            f'<div class="size-pane-3b" data-size="{s}" {hidden}>{pane_body}</div>'
+        )
+    if net_panes_html:
+        toggle = _size_toggle_html("3b", sizes_for_3b, default_size if default_size in sizes_for_3b else sizes_for_3b[0])
+        net_inner = toggle + "".join(net_panes_html)
     else:
-        net_h = headline_block([("net_outcome.csv", "missing", "neg")])
-        net_s = [("", "<p>Run <code>python scripts/net_outcome.py --merchant TMC</code>.</p>")]
+        net_inner = "<p>Run <code>python scripts/net_outcome.py --merchant TMC --size &lt;size&gt;</code>.</p>"
     blocks.append(_wrap_section(
         "3b. Performance vs V1",
-        "How much CR lift does each rule produce vs V1's baseline?",
-        net_h, net_s,
+        "How much CR lift does each rule produce vs V1's baseline? Toggle merchant size to compare.",
+        "",
+        [("", net_inner)],
     ))
 
     # Footer with data provenance.
@@ -789,6 +947,7 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
         f'<p class="meta">Generated {now}. Sources:<br>'
         + "<br>".join(source_lines) +
         f'</p><style>{_EXTRA_CSS}</style>'
+        + _SIZE_TOGGLE_JS
     )
 
     page_title = f"{cfg.merchant_name} — convergence dashboard"

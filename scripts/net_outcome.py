@@ -31,6 +31,7 @@ sys.path.insert(0, str(REPO))
 from simulator import load_merchant_config
 from simulator.archetype import Archetype
 from shared.paths import RUN_NAME_PATTERN, next_run_name
+from shared.sizes import SIZES, DEFAULT_SIZE
 
 from scripts.compare_rule_to_baseline import (
     _ground_truth_winners,
@@ -196,7 +197,7 @@ def _realized_from_day_on_day(run_dir: Path) -> Dict[str, Any]:
 # the full simulated horizon, including the rule's pre-termination exploration
 # cost. Use these as the honest comparison; proj_* is the steady-state
 # projection of the picks alone.
-def build_rows(cfg, variants: List[str]) -> pd.DataFrame:
+def build_rows(cfg, variants: List[str], size: str = DEFAULT_SIZE) -> pd.DataFrame:
     rows: List[Dict[str, Any]] = []
     v1 = cfg.v1
     proj_kwargs = dict(
@@ -206,8 +207,9 @@ def build_rows(cfg, variants: List[str]) -> pd.DataFrame:
         optimizing_threshold=v1.optimizing_threshold,
         sufficing_threshold=v1.sufficing_threshold,
     )
+    variants_root = cfg.variant_runs_dir_for(size)
     for v in variants:
-        variant_root = cfg.variant_runs_dir / v
+        variant_root = variants_root / v
         archetype_path = cfg.variants_dir / f"{v}.json"
         if not archetype_path.exists():
             continue
@@ -375,15 +377,18 @@ def write_markdown(df: pd.DataFrame, merchant: str, out_path: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--merchant", required=True)
+    ap.add_argument("--size", default=DEFAULT_SIZE, choices=sorted(SIZES),
+                    help=f"Merchant-size tier. Default '{DEFAULT_SIZE}' = legacy path "
+                         f"runs/<m>/variants/. Other sizes read runs/<m>/sizes/<size>/variants/.")
     args = ap.parse_args()
 
     cfg = load_merchant_config(args.merchant, REPO)
     spec = json.loads(cfg.variants_spec_path.read_text())
     variants = [e["name"] for e in spec["variants"]]
 
-    df = build_rows(cfg, variants)
+    df = build_rows(cfg, variants, size=args.size)
 
-    summary_root = cfg.variant_runs_dir / "_summary"
+    summary_root = cfg.variant_runs_dir_for(args.size) / "_summary"
     summary_root.mkdir(parents=True, exist_ok=True)
     ts = next_run_name(summary_root)
     out_dir = summary_root / ts
