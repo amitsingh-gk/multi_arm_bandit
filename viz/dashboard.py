@@ -629,40 +629,6 @@ def _realized_dcr_heatmap(net_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def _regret_heatmap(net_df: pd.DataFrame) -> go.Figure:
-    """(All strategies including baseline) × N variants, regret_pp vs ground-truth winners.
-
-    Lower = better; baseline is included because its regret is informative (it shows
-    the cost of V1's default-to-control behavior on undecided cells).
-    """
-    variants = sorted(net_df["variant"].dropna().unique().tolist())
-    rows = STRATEGIES  # include baseline
-    pivot = net_df.pivot_table(
-        index="strategy", columns="variant", values="regret_pp", aggfunc="mean"
-    ).reindex(index=rows, columns=variants)
-    z = pivot.values.tolist()
-    text = [[f"{v:.3f}" if pd.notna(v) else "—" for v in row] for row in z]
-    fig = go.Figure(go.Heatmap(
-        z=z,
-        x=variants,
-        y=rows,
-        text=text,
-        texttemplate="%{text}",
-        colorscale="Reds",
-        zmin=0.0,
-        hovertemplate="strategy=%{y}<br>variant=%{x}<br>regret=%{z:.3f}pp<extra></extra>",
-        colorbar=dict(title="regret (pp)"),
-    ))
-    fig.update_layout(
-        title="Regret vs ground-truth winners (pp). Lower = better. "
-              "Sums per-cell (CR_GT − CR_picked) weighted by joint_cell_pmf.",
-        margin=dict(l=180, r=20, t=70, b=120),
-        xaxis=dict(tickangle=-30),
-        height=340,
-    )
-    return fig
-
-
 def _termination_series(net_df: pd.DataFrame) -> pd.Series:
     """Per-strategy 'real termination day': from termination_day if present, falling
     back to days_run. Keeps the time-to-terminate visual honest even though the
@@ -716,34 +682,20 @@ def _performance_section(net_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str
     rule_days_min = float(days_avg.reindex(RULES_ONLY).min())
     saved = baseline_days - rule_days_min if pd.notna(baseline_days) and pd.notna(rule_days_min) else float("nan")
 
-    have_regret = "regret_pp" in net_df.columns and net_df["regret_pp"].notna().any()
     headline_items = [
         ("best rule (mean ΔCR)", best_strat, ""),
         ("best mean ΔCR_pp", best_str, klass),
-    ]
-    if have_regret and len(rules_only):
-        mean_regret = rules_only.groupby("strategy")["regret_pp"].mean()
-        if mean_regret.notna().any():
-            best_regret_strat = str(mean_regret.idxmin())
-            best_regret_value = float(mean_regret.min())
-            headline_items.append(
-                ("best rule (min mean regret)",
-                 f"{best_regret_strat} ({best_regret_value:.3f}pp)",
-                 "pos" if best_regret_value <= 0.5 else "")
-            )
-    headline_items.extend([
         ("mean days V1 baseline", f"{baseline_days:.0f}" if pd.notna(baseline_days) else "—", ""),
         ("days saved (best rule)", f"{saved:+.0f}" if pd.notna(saved) else "—",
          "pos" if pd.notna(saved) and saved > 0 else ""),
-    ])
+    ]
     headline = headline_block(headline_items)
 
     sections: List[Tuple[str, str]] = [
         ("",
          "<p>If we shipped each rule's recommended winner-per-cell tomorrow, what would expected CR be vs V1's baseline winners? "
          "Heatmap rows = rules, columns = variants, color = ΔCR (pp). Bar chart = speed cost: how many days each strategy took before terminating. "
-         "<em>Note: ΔCR_pp above can be positive even when a rule picks wrong winners — because baseline's undecided cells default to control. "
-         "Regret (below) compares against the variant's true winner per cell and is non-negative by construction.</em></p>"),
+         "<em>Note: ΔCR_pp can be positive even when a rule picks wrong winners — because baseline's undecided cells default to control.</em></p>"),
         ("ΔCR_pp vs V1 baseline (projected steady-state)",
          figure_to_html_chunk(_performance_heatmap(net_df))),
     ]
@@ -761,17 +713,6 @@ def _performance_section(net_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str
             '<p class="caption">Realized ΔCR_pp not available in this net_outcome.csv. '
             'Re-run <code>scripts/net_outcome.py --merchant TMC</code> after rerunning '
             'variants with <code>--eval-horizon 60</code>.</p>',
-        ))
-    if have_regret:
-        sections.append((
-            "Regret vs ground-truth winners",
-            figure_to_html_chunk(_regret_heatmap(net_df)),
-        ))
-    else:
-        sections.append((
-            "Regret vs ground-truth winners",
-            '<p class="caption">Regret-vs-ground-truth not yet available — '
-            "run latest <code>scripts/net_outcome.py --merchant TMC</code>.</p>",
         ))
     sections.append((
         "Time to terminate",
