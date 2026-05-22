@@ -185,7 +185,7 @@ def _leaderboard_table_html(rollup: pd.DataFrame, sort_by: str = "mean_ΔCR_pp")
         return "<p><em>(no rule data)</em></p>"
     df = rollup.sort_values(sort_by, ascending=False).reset_index(drop=True)
     headers = ["rule", "n_variants", "mean_days_run", "mean_ΔCR_pp",
-               "mean_ΔPrepaid_pp", "mean_parity_match_rate",
+               "mean_ΔPrepaid_pp", "mean_overlap_with_V1 %",
                "mean_truth_match_rate", "mean_decided_rate"]
     rows = ["<tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr>"]
     for _, r in df.iterrows():
@@ -196,7 +196,7 @@ def _leaderboard_table_html(rollup: pd.DataFrame, sort_by: str = "mean_ΔCR_pp")
             f"<td>{r['mean_days_run']:.1f}</td>"
             f"<td>{_signed_span(r['mean_ΔCR_pp'])}</td>"
             f"<td>{_signed_span(r['mean_ΔPrepaid_pp'])}</td>"
-            f"<td>{r['mean_parity_match_rate']:.2f}</td>"
+            f"<td>{r['mean_parity_match_rate']*100:.0f}%</td>"
             f"<td>{r['mean_truth_match_rate']:.2f}</td>"
             f"<td>{r['mean_decided_rate']:.2f}</td>"
             "</tr>"
@@ -287,7 +287,7 @@ def _headline_metrics(
         ("merchant", merchant, ""),
         ("rules evaluated", str(n_rules), ""),
         ("variants covered", str(n_variants_total), ""),
-        ("dominant rule (parity)", dominant, ""),
+        ("dominant rule (overlap w/ V1)", dominant, ""),
         ("avg days saved vs 60d", avg_str, avg_klass),
     ])
 

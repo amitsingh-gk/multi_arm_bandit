@@ -44,11 +44,22 @@ from viz._chart_utils import (  # noqa: E402
     heatmap_27cells,
     wrap_html,
 )
+from viz._rank_utils import (  # noqa: E402
+    STRATEGIES_WITH_BASELINE,
+    V1_BASELINE,
+    metric_label,
+    per_merchant_size_ranks,
+    projected_delta_col,
+)
 
 
 STRATEGIES = ["baseline", "hard_stop", "hard_stop_15d", "hard_stop_7d", "hard_stop_3d", "traffic_convergence", "long_tail_projection"]
 RULES_ONLY = STRATEGIES[1:]
-SIZE_ORDER = ["small", "medium", "large"]
+# Order in which size panes render. "native" is each merchant's own fitted μ
+# (sentinel for no rescaling — see shared/sizes.py:NATIVE_SIZE). Earlier code
+# called this tier "medium" because TMC's native ≈ 6,500 = medium target, but
+# that label was misleading for merchants whose native μ is far from 6,500.
+SIZE_ORDER = ["small", "native", "large"]
 # In Section 3a, rule cells are colored match/mismatch vs the baseline winner.
 # The baseline column itself is shown as a neutral reference (no match coloring).
 SIM_REFERENCE_COLS = RULES_ONLY
@@ -74,8 +85,9 @@ def _latest_summary_csv(summary_root: Path, filename: str) -> Optional[Path]:
 
 
 def _size_summary_root(m_lower: str, size: str) -> Path:
-    """medium reads the legacy path; small/large nest under sizes/<size>/."""
-    if size == "medium":
+    """`native` reads the legacy path (no sizes/ prefix — written by --size native);
+    small/large nest under sizes/<size>/."""
+    if size == "native":
         return REPO / "runs" / m_lower / "variants" / "_summary"
     return REPO / "runs" / m_lower / "sizes" / size / "variants" / "_summary"
 
@@ -99,7 +111,7 @@ def _load_size_dfs(m_lower: str) -> Dict[str, Dict[str, Optional[pd.DataFrame]]]
 
 
 def _size_toggle_html(group_id: str, available_sizes: List[str], default: str) -> str:
-    """Render a [small | medium | large] button row that toggles visibility of size-tagged divs.
+    """Render a [small | native | large] button row that toggles visibility of size-tagged divs.
 
     Divs to be toggled must have class `size-pane-<group_id>` and a data-size attribute.
     Default-visible size is shown; others hidden via inline style.
@@ -140,11 +152,13 @@ function _szToggle(groupId, size, btn) {
 # ---------- section 1: archetype fidelity ----------
 
 def _daily_volume_chart(archetype: Archetype, baseline_run_dir: Optional[Path] = None) -> go.Figure:
-    """Empirical 14-day request volume + simulated baseline-run daily volume vs fitted Normal(μ, σ) band."""
+    """Empirical request volume (full prod window in archetype provenance) + simulated baseline-run
+    daily volume vs fitted Normal(μ, σ) band. Length adapts to whatever each merchant has."""
     empirical = archetype.provenance.get("empirical_daily_total") or []
+    n_emp = len(empirical)
     mu = archetype.daily_total_requests.mean
     sigma = archetype.daily_total_requests.std
-    emp_days = list(range(1, len(empirical) + 1))
+    emp_days = list(range(1, n_emp + 1))
 
     simulated: List[float] = []
     if baseline_run_dir is not None:
@@ -155,11 +169,11 @@ def _daily_volume_chart(archetype: Archetype, baseline_run_dir: Optional[Path] =
                 simulated = [float(v) for v in ds["total"].tolist()]
     # Truncate sim to the empirical window so the eye is comparing the same N days.
     if emp_days and simulated:
-        simulated = simulated[: len(emp_days)]
+        simulated = simulated[: n_emp]
     sim_days = list(range(1, len(simulated) + 1))
 
     fig = go.Figure()
-    max_x = max(len(emp_days), len(sim_days), 1)
+    max_x = max(n_emp, len(sim_days), 1)
     fig.add_hrect(
         y0=mu - 2 * sigma, y1=mu + 2 * sigma,
         line_width=0, fillcolor="rgba(31, 119, 180, 0.06)",
@@ -178,7 +192,7 @@ def _daily_volume_chart(archetype: Archetype, baseline_run_dir: Optional[Path] =
             mode="markers+lines",
             marker=dict(size=8, color="#222"),
             line=dict(width=1, color="#888"),
-            name="empirical (prod 14d)",
+            name=f"empirical (prod {n_emp}d)",
             hovertemplate="day %{x}: %{y:.0f} requests<extra>empirical</extra>",
         ))
     if sim_days:
@@ -190,8 +204,8 @@ def _daily_volume_chart(archetype: Archetype, baseline_run_dir: Optional[Path] =
             hovertemplate="day %{x}: %{y:.0f} requests<extra>simulated</extra>",
         ))
     fig.update_layout(
-        title="Daily request volume — empirical (dots) + simulated (red) vs fitted Normal band",
-        xaxis_title="day",
+        title=f"Daily request volume — empirical (dots, {n_emp}d) + simulated (red) vs fitted Normal band",
+        xaxis=dict(title="day", range=[0.5, max_x + 0.5]),
         yaxis_title="requests",
         margin=dict(l=50, r=20, t=50, b=40),
         height=320,
@@ -330,17 +344,43 @@ def _simulation_section(baseline_run_dir: Path) -> Tuple[str, List[Tuple[str, st
 
 # ---------- section 3 (top): rule × size leaderboard ----------
 
-def _rule_size_leaderboard(net_dfs_by_size: Dict[str, pd.DataFrame]) -> str:
-    """3-rules × N-sizes leaderboard. Each cell shows mean ΔCR_pp and mean days-to-terminate
-    across all variants present for that size. The deciding view for size-conditioned shipping."""
-    sizes = [s for s in SIZE_ORDER if s in net_dfs_by_size]
+def _rule_size_leaderboard(
+    size_dfs: Dict[str, Dict[str, Optional[pd.DataFrame]]],
+) -> str:
+    """Rules × sizes leaderboard. Each cell shows mean projected ΔCR_pp at convergence,
+    mean days-to-terminate, and the rule's overlap % with V1 across the size's
+    variants. The deciding view for size-conditioned shipping."""
+    sizes = [s for s in SIZE_ORDER if s in size_dfs and size_dfs[s].get("net") is not None]
     if not sizes:
         return "<p class=\"caption\">No per-size data yet.</p>"
+
+    def _size_target_label(s: str) -> str:
+        # `native` is a sentinel (SIZES["native"]=0.0): the merchant's own fitted μ,
+        # which varies across merchants. Other sizes have a fixed target volume.
+        if s == "native":
+            return "merchant's own μ (1× scale)"
+        return f"target {int(SIZES[s])} req/day"
+
+    # Per-(rule, size) overlap with V1 from each size's convergence_similarity.csv.
+    overlap_by_size_rule: Dict[str, Dict[str, Tuple[int, int]]] = {}
+    for s in sizes:
+        sim_df = size_dfs[s].get("sim")
+        per_rule: Dict[str, Tuple[int, int]] = {}
+        if sim_df is not None and not sim_df.empty and "baseline" in sim_df.columns:
+            for rule_name in RULES_ONLY:
+                if rule_name not in sim_df.columns:
+                    continue
+                mask = (sim_df["baseline"] != "in_progress") & (sim_df[rule_name] != "in_progress")
+                both = sim_df[mask]
+                n_both = len(both)
+                n_match = int((both[rule_name] == both["baseline"]).sum()) if n_both else 0
+                per_rule[rule_name] = (n_match, n_both)
+        overlap_by_size_rule[s] = per_rule
 
     rows_html = []
     rows_html.append('<table class="sim-tbl size-lb">')
     head = '<tr><th>rule</th>' + "".join(
-        f'<th>{s}<br><span class="lb-target">target {int(SIZES[s])} req/day</span></th>'
+        f'<th>{s}<br><span class="lb-target">{_size_target_label(s)}</span></th>'
         for s in sizes
     ) + '</tr>'
     rows_html.append(head)
@@ -348,7 +388,7 @@ def _rule_size_leaderboard(net_dfs_by_size: Dict[str, pd.DataFrame]) -> str:
     for rule in RULES_ONLY:
         cells = [f'<td class="rule-name">{rule}</td>']
         for size in sizes:
-            df = net_dfs_by_size[size]
+            df = size_dfs[size]["net"]
             sub = df[df["strategy"] == rule]
             if sub.empty:
                 cells.append('<td class="inprog">—</td>')
@@ -357,10 +397,13 @@ def _rule_size_leaderboard(net_dfs_by_size: Dict[str, pd.DataFrame]) -> str:
             days_col = "termination_day" if "termination_day" in sub.columns else "days_run"
             mean_days = float(sub[days_col].fillna(sub.get("days_run", 0)).mean()) if days_col in sub.columns else float("nan")
             klass = "match" if mean_dcr > 0 else ("mismatch" if mean_dcr < -0.05 else "")
+            m, n = overlap_by_size_rule.get(size, {}).get(rule, (0, 0))
+            overlap_txt = f"{(100.0 * m / n):.0f}% overlap" if n else "— overlap"
             cells.append(
                 f'<td class="{klass}">'
                 f'<strong>{mean_dcr:+.3f}pp</strong>'
                 f'<br><span class="tag">{mean_days:.1f}d mean</span>'
+                f'<br><span class="tag">{overlap_txt}</span>'
                 f'</td>'
             )
         rows_html.append("<tr>" + "".join(cells) + "</tr>")
@@ -368,10 +411,204 @@ def _rule_size_leaderboard(net_dfs_by_size: Dict[str, pd.DataFrame]) -> str:
 
     caption = (
         '<p class="caption">'
-        'Each cell: mean projected ΔCR_pp (rule − within-variant V1 baseline, steady-state) '
-        'and mean days-to-terminate across that size\'s variants. Green = rule beats V1 on average; '
-        'red = rule loses ≥0.05pp; blank = within noise. '
+        'Each cell: mean projected ΔCR_pp (rule\'s converged-day CR − V1 baseline\'s '
+        'converged-day CR, within-variant), mean days-to-terminate, and overlap with V1 '
+        '(fraction of cells where the rule and V1 picked the same winner). Green = rule '
+        'beats V1 on average; red = rule loses ≥0.05pp; blank = within noise. The Δ does '
+        '<em>not</em> bake in experimental cost — it\'s a head-to-head of what each side '
+        'would ship at its own convergence day. '
         '<strong>The deciding view for size-conditioned rule shipping.</strong>'
+        '</p>'
+    )
+    return caption + "".join(rows_html)
+
+
+# ---------- section 3 (bottom): rule-rank matrix (per-merchant) ----------
+
+def _per_merchant_rule_aggs(
+    net_df: pd.DataFrame,
+    sim_df: Optional[pd.DataFrame],
+    optimizing_metric: str,
+) -> pd.DataFrame:
+    """Per-rule mean across this merchant's variants for one size.
+
+    Reads the merchant's optimising-metric ΔPP columns from `net_outcome.csv`
+    (e.g. `ΔCR_pp` for a CR-optimising merchant, `ΔPrepaid_pp` for a
+    prepaid-optimising merchant). Rank-driving column is `projected_pp` — the
+    convergence-day Δ in the optimising metric (rule's post-convergence
+    steady-state CR vs V1's post-convergence steady-state CR), with no
+    experimental-cost amortization.
+    """
+    if net_df is None or net_df.empty:
+        return pd.DataFrame()
+    proj_col = projected_delta_col(optimizing_metric)
+    if proj_col not in net_df.columns:
+        return pd.DataFrame()
+    rules = net_df[net_df["strategy"] != "baseline"].dropna(subset=[proj_col])
+    if rules.empty:
+        return pd.DataFrame()
+    # Per-rule overlap with V1 baseline from this merchant's sim_df.
+    overlap: Dict[str, Tuple[int, int]] = {}
+    if sim_df is not None and not sim_df.empty and "baseline" in sim_df.columns:
+        for rule_name in RULES_ONLY:
+            if rule_name not in sim_df.columns:
+                continue
+            mask = (sim_df["baseline"] != "in_progress") & (sim_df[rule_name] != "in_progress")
+            both = sim_df[mask]
+            n_both = len(both)
+            n_match = int((both[rule_name] == both["baseline"]).sum()) if n_both else 0
+            overlap[rule_name] = (n_match, n_both)
+    rows = []
+    for rule_name, sub in rules.groupby("strategy"):
+        days = sub["termination_day"].fillna(sub["days_run"]).astype(float)
+        om = overlap.get(str(rule_name), (0, 0))
+        rows.append({
+            "rule": str(rule_name),
+            "projected_pp": float(sub[proj_col].mean()),
+            "days": float(days.mean()),
+            "overlap_match": om[0],
+            "overlap_n": om[1],
+        })
+    df = pd.DataFrame(rows)
+    return df.sort_values("projected_pp", ascending=False, na_position="last").reset_index(drop=True)
+
+
+def _rule_rank_matrix_html(
+    size_dfs: Dict[str, Dict[str, Optional[pd.DataFrame]]],
+    optimizing_metric: str,
+) -> str:
+    """Strategies × sizes matrix for ONE merchant. 7 rows: 6 rules + v1_baseline.
+
+    v1_baseline (no-rule, V1's own convergence) is included as a strategy at
+    Δ{Opt} = 0pp by construction — the reference. Anything ranked below
+    v1_baseline at a given size lost to doing nothing post-convergence.
+    Ranks are **fractional** within each size (ties get the average ordinal,
+    e.g. a 3-way tie at the top → all rank 2.0). Rows are ordered by mean
+    fractional rank across the sizes that have data; ties broken by the
+    `STRATEGIES_WITH_BASELINE` listing.
+
+    Ranking column is **projected Δ in the merchant's optimising metric** —
+    the post-convergence steady-state delta (rule's converged-day CR minus V1
+    baseline's converged-day CR), with no experimental-cost amortization. A
+    rule that exits on day 3 with bad picks ranks worse than V1 even though
+    it terminated earlier; the comparison is "what would you ship?" only.
+
+    A trailing "Overlap with V1" column shows the per-strategy fraction of
+    cells where the rule's converged winner matched V1 baseline's winner
+    (aggregated across sizes). Useful sanity check: a rule with high overlap
+    is mostly rubberstamping V1; very low overlap means it's making different
+    bets — the projected Δ tells you whether those bets paid off.
+    """
+    sizes = [s for s in SIZE_ORDER if s in size_dfs and size_dfs[s].get("net") is not None]
+    if not sizes:
+        return "<p class='caption'><em>No per-size net_outcome data on disk.</em></p>"
+
+    # Per-size aggregations: rule → projected_pp (mean across this merchant's variants).
+    per_size_rules: Dict[str, pd.DataFrame] = {
+        s: _per_merchant_rule_aggs(size_dfs[s]["net"], size_dfs[s].get("sim"), optimizing_metric)
+        for s in sizes
+    }
+    # Build {strategy: {size: (rank, projected_pp)}} including v1_baseline at 0pp.
+    strategy_view: Dict[str, Dict[str, Tuple[float, float]]] = {}
+    # Per-strategy overlap totals across the sizes that contributed (so the
+    # "Overlap with V1" column averages over a consistent set of decisions).
+    overlap_totals: Dict[str, Tuple[int, int]] = {}
+    for s in sizes:
+        df = per_size_rules[s]
+        if df.empty:
+            continue
+        projected_by_strategy: Dict[str, float] = {}
+        for _, row in df.iterrows():
+            pp = row["projected_pp"]
+            if pd.isna(pp):
+                continue
+            projected_by_strategy[str(row["rule"])] = float(pp)
+            m, n = int(row.get("overlap_match", 0)), int(row.get("overlap_n", 0))
+            if n:
+                acc_m, acc_n = overlap_totals.get(str(row["rule"]), (0, 0))
+                overlap_totals[str(row["rule"])] = (acc_m + m, acc_n + n)
+        if not projected_by_strategy:
+            continue
+        # per_merchant_size_ranks injects v1_baseline at 0.0 and fractional-ranks all 7.
+        ranks = per_merchant_size_ranks(projected_by_strategy)
+        for strat, rank in ranks.items():
+            pp = 0.0 if strat == V1_BASELINE else projected_by_strategy.get(strat, 0.0)
+            strategy_view.setdefault(strat, {})[s] = (rank, pp)
+
+    # Order strategies by mean rank across sizes; tie-break by canonical listing.
+    pref_index = {s: i for i, s in enumerate(STRATEGIES_WITH_BASELINE)}
+
+    def mean_rank(strat: str) -> Tuple[float, int]:
+        ranks = [v[0] for v in strategy_view.get(strat, {}).values()]
+        avg = sum(ranks) / len(ranks) if ranks else 999.0
+        return (avg, pref_index.get(strat, 999))
+
+    ordered = sorted(strategy_view.keys(), key=mean_rank)
+
+    def fmt_cell(cell: Optional[Tuple[float, float]]) -> str:
+        if cell is None:
+            return '<td class="inprog">—</td>'
+        rank, pp = cell
+        klass = "match" if pp > 0 else ("mismatch" if pp < 0 else "")
+        rank_txt = f"#{int(rank)}" if float(rank).is_integer() else f"#{rank:.1f}"
+        return (
+            f'<td class="{klass}"><strong>{rank_txt}</strong>'
+            f'<br><span class="tag">{pp:+.3f}pp</span></td>'
+        )
+
+    def mean_rank_label(strat: str) -> str:
+        ranks = [v[0] for v in strategy_view.get(strat, {}).values()]
+        if not ranks:
+            return "—"
+        avg = sum(ranks) / len(ranks)
+        return f"{avg:.2f}"
+
+    def overlap_cell(strat: str) -> str:
+        if strat == V1_BASELINE:
+            return '<td class="rule-name"><em>— (V1 itself)</em></td>'
+        m, n = overlap_totals.get(strat, (0, 0))
+        if not n:
+            return '<td class="inprog">—</td>'
+        pct = 100.0 * m / n
+        return (
+            f'<td class="rule-name"><strong>{pct:.1f}%</strong>'
+            f'<br><span class="tag">{m}/{n}</span></td>'
+        )
+
+    rows_html = ['<table class="sim-tbl size-lb">']
+    head = (
+        '<tr><th>strategy</th>'
+        + "".join(f"<th>{s}</th>" for s in sizes)
+        + '<th>mean rank</th>'
+        + '<th>overlap with V1</th>'
+        + '</tr>'
+    )
+    rows_html.append(head)
+    for strat in ordered:
+        is_baseline = strat == V1_BASELINE
+        row_cls = ' class="v1-baseline-row"' if is_baseline else ""
+        label = "<strong>v1_baseline (no rule)</strong>" if is_baseline else strat
+        cells = [f'<td class="rule-name">{label}</td>']
+        for s in sizes:
+            cells.append(fmt_cell(strategy_view.get(strat, {}).get(s)))
+        cells.append(f'<td class="rule-name"><strong>{mean_rank_label(strat)}</strong></td>')
+        cells.append(overlap_cell(strat))
+        rows_html.append(f"<tr{row_cls}>" + "".join(cells) + "</tr>")
+    rows_html.append("</table>")
+
+    label = metric_label(optimizing_metric)
+    caption = (
+        '<p class="caption">'
+        f'Each strategy\'s <strong>fractional rank</strong> (1 = best by projected Δ{label} at convergence) '
+        f'at each size for this merchant. Optimising metric = <code>{optimizing_metric}</code>. The 7th strategy '
+        f'is <code>v1_baseline</code> — V1\'s own convergence with no extra rule, Δ{label} = 0pp by definition. '
+        f'Anything ranked <em>below</em> v1_baseline lost to doing nothing on the post-convergence picks alone. '
+        f'Δ{label} is the rule\'s converged-day projected {label} minus V1\'s converged-day projected {label}, '
+        f'<em>not</em> weighted by experimental cost — if a rule\'s {label} after 3 days is 30% and V1\'s {label} '
+        'after 90 days is 32%, we compare those two numbers directly. The <strong>Overlap with V1</strong> column '
+        'is the fraction of cells where the rule and V1 picked the same winner (aggregated across sizes) — a high '
+        'overlap means the rule is mostly rubberstamping V1, low overlap means it\'s making different bets. '
+        'Ties get fractional ranks (e.g. a 3-way tie at the top → all rank 2.0).'
         '</p>'
     )
     return caption + "".join(rows_html)
@@ -592,36 +829,7 @@ def _performance_heatmap(net_df: pd.DataFrame) -> go.Figure:
         colorbar=dict(title="ΔCR (pp)"),
     ))
     fig.update_layout(
-        title="Projected ΔCR_pp vs each variant's own V1 baseline (within-variant, steady-state)",
-        margin=dict(l=180, r=20, t=50, b=120),
-        xaxis=dict(tickangle=-30),
-        height=320,
-    )
-    return fig
-
-
-def _realized_dcr_heatmap(net_df: pd.DataFrame) -> go.Figure:
-    """3 rules × N variants, realized ΔCR_pp over the fixed eval horizon."""
-    rules = net_df[net_df["strategy"] != "baseline"]
-    variants = sorted(rules["variant"].unique())
-    pivot = rules.pivot(index="strategy", columns="variant", values="realized_ΔCR_pp").reindex(
-        index=RULES_ONLY, columns=variants
-    )
-    z = pivot.values.tolist()
-    text = [[f"{v:+.3f}" if pd.notna(v) else "—" for v in row] for row in z]
-    fig = go.Figure(go.Heatmap(
-        z=z,
-        x=variants,
-        y=RULES_ONLY,
-        text=text,
-        texttemplate="%{text}",
-        colorscale="RdYlGn",
-        zmid=0.0,
-        hovertemplate="rule=%{y}<br>variant=%{x}<br>realized ΔCR=%{z:.3f}pp<extra></extra>",
-        colorbar=dict(title="realized ΔCR (pp)"),
-    ))
-    fig.update_layout(
-        title="Realized ΔCR_pp over 60-day horizon (rule − baseline)",
+        title="Projected ΔCR_pp at convergence day — rule vs each variant's own V1 baseline (within-variant)",
         margin=dict(l=180, r=20, t=50, b=120),
         xaxis=dict(tickangle=-30),
         height=320,
@@ -630,9 +838,9 @@ def _realized_dcr_heatmap(net_df: pd.DataFrame) -> go.Figure:
 
 
 def _termination_series(net_df: pd.DataFrame) -> pd.Series:
-    """Per-strategy 'real termination day': from termination_day if present, falling
-    back to days_run. Keeps the time-to-terminate visual honest even though the
-    simulator now runs to a fixed 60d eval horizon for the realized-CR comparison."""
+    """Per-strategy 'real termination day': from termination_day if present,
+    falling back to days_run. Sources the headline 'days to converge' bar
+    independently of how long the simulator was kept running for eval."""
     df = net_df.copy()
     if "termination_day" in df.columns:
         df["termination_day"] = df["termination_day"].fillna(df["days_run"])
@@ -651,8 +859,8 @@ def _days_chart(net_df: pd.DataFrame) -> go.Figure:
         hovertemplate="%{x}: %{y:.1f} days<extra></extra>",
     ))
     fig.add_hline(
-        y=60.0, line_dash="dot", line_color="#aaa",
-        annotation_text="max-days cap (60)", annotation_position="top right",
+        y=90.0, line_dash="dot", line_color="#aaa",
+        annotation_text="max-days cap (90)", annotation_position="top right",
     )
     fig.update_layout(
         title="Mean days to terminate (across variants)",
@@ -693,31 +901,18 @@ def _performance_section(net_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str
 
     sections: List[Tuple[str, str]] = [
         ("",
-         "<p>If we shipped each rule's recommended winner-per-cell tomorrow, what would expected CR be vs V1's baseline winners? "
-         "Heatmap rows = rules, columns = variants, color = ΔCR (pp). Bar chart = speed cost: how many days each strategy took before terminating. "
-         "<em>Note: ΔCR_pp can be positive even when a rule picks wrong winners — because baseline's undecided cells default to control.</em></p>"),
-        ("ΔCR_pp vs V1 baseline (projected steady-state)",
+         "<p>If we shipped each rule's recommended winner-per-cell at its convergence day, "
+         "what would expected CR be vs V1's baseline winners shipped at V1's convergence day? "
+         "Heatmap rows = rules, columns = variants, color = ΔCR (pp) — head-to-head of the two "
+         "steady-state CR numbers, no experimental-cost weighting. Bar chart = how many days "
+         "each strategy took before terminating. "
+         "<em>Note: ΔCR_pp can be positive even when a rule picks wrong winners — because baseline's "
+         "undecided cells default to control.</em></p>"),
+        ("ΔCR_pp vs V1 baseline (converged-day, steady-state)",
          figure_to_html_chunk(_performance_heatmap(net_df))),
+        ("Time to terminate",
+         figure_to_html_chunk(_days_chart(net_df))),
     ]
-    if "realized_ΔCR_pp" in net_df.columns and net_df["realized_ΔCR_pp"].notna().any():
-        sections.append((
-            "Realized ΔCR_pp over fixed horizon",
-            '<p class="caption">This is the honest apples-to-apples comparison: each rule simulated '
-            'for the same 60 days, with picks frozen post-termination. Counts the rule\'s full '
-            'exploration cost.</p>'
-            + figure_to_html_chunk(_realized_dcr_heatmap(net_df)),
-        ))
-    else:
-        sections.append((
-            "Realized ΔCR_pp over fixed horizon",
-            '<p class="caption">Realized ΔCR_pp not available in this net_outcome.csv. '
-            'Re-run <code>scripts/net_outcome.py --merchant TMC</code> after rerunning '
-            'variants with <code>--eval-horizon 60</code>.</p>',
-        ))
-    sections.append((
-        "Time to terminate",
-        figure_to_html_chunk(_days_chart(net_df)),
-    ))
     return headline, sections
 
 
@@ -763,6 +958,8 @@ table.sim-tbl td.inprog { background: #ececec; color: #777; }
 table.size-lb td { font-size: 13px; padding: 8px 14px; }
 table.size-lb td.rule-name { text-transform: lowercase; }
 table.size-lb .lb-target { font-size: 10.5px; color: #888; font-weight: 400; }
+tr.v1-baseline-row td { background: #fff8e1 !important; border-top: 2px solid #b8860b; border-bottom: 2px solid #b8860b; }
+tr.v1-baseline-row td.rule-name { background: #fef3c7 !important; }
 """
 
 
@@ -790,7 +987,7 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
     archetype = Archetype.from_json(arch_path)
 
     baseline_run = _latest_run_dir(REPO / "runs" / m_lower / "base" / "baseline")
-    # Backwards-compat: section 1/2 + footer still use the medium-sized (legacy) summary paths.
+    # Sections 1/2 + footer use the legacy `runs/<m>/variants/_summary/` path (== native data).
     summary_root = REPO / "runs" / m_lower / "variants" / "_summary"
     sim_csv = _latest_summary_csv(summary_root, "convergence_similarity.csv")
     net_csv = _latest_summary_csv(summary_root, "net_outcome.csv")
@@ -824,12 +1021,18 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
     # New Section 3 (top): rule × size leaderboard — the deciding view for size-conditioned shipping.
     net_dfs_by_size = {s: size_dfs[s]["net"] for s in available_sizes if size_dfs[s].get("net") is not None}
     if net_dfs_by_size:
-        lb_html = _rule_size_leaderboard(net_dfs_by_size)
+        lb_html = _rule_size_leaderboard(size_dfs)
+        # Sub-block: per-rule rank by size for THIS merchant — mirrors the cross-merchant
+        # dashboard's rule-rank matrix but computed from this merchant's variants alone.
+        rank_html = _rule_rank_matrix_html(size_dfs, cfg.v1.optimizing_metric)
         blocks.append(_wrap_section(
             "3. Rule × Size Leaderboard",
             "Mean projected ΔCR_pp and mean days-to-terminate per rule across merchant sizes — the headline view for size-conditioned rule choice.",
             "",
-            [("", lb_html)],
+            [
+                ("", lb_html),
+                ("Rule rank by size (this merchant)", rank_html),
+            ],
         ))
 
     # Section 3a — per-size convergence similarity panes, size-toggle button group at top.

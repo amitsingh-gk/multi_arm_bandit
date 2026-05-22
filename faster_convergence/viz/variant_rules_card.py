@@ -137,17 +137,17 @@ def _row_metrics(
 
 def _leaderboard_table_html(rows: List[Dict[str, Any]]) -> str:
     headers = ["rule", "days_run", "CR%", "Prepaid%", "ΔCR_pp", "ΔPrepaid_pp",
-               "parity_match_rate", "truth_match_rate", "decided_rate"]
+               "overlap_with_V1 %", "truth_match_rate", "decided_rate"]
     out = ["<tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr>"]
     for r in rows:
-        parity = "—" if r["parity_match_rate"] is None else f"{r['parity_match_rate']:.2f}"
+        overlap = "—" if r["parity_match_rate"] is None else f"{r['parity_match_rate']*100:.0f}%"
         days = "—" if r["days_run"] is None else str(r["days_run"])
         out.append(
             f"<tr><td>{r['label']}</td><td>{days}</td>"
             f"<td>{r['cr_pct']:.2f}</td><td>{r['prepaid_pct']:.2f}</td>"
             f"<td>{_signed_span(r['delta_cr_pp'])}</td>"
             f"<td>{_signed_span(r['delta_prepaid_pp'])}</td>"
-            f"<td>{parity}</td><td>{r['truth_match_rate']:.2f}</td>"
+            f"<td>{overlap}</td><td>{r['truth_match_rate']:.2f}</td>"
             f"<td>{r['decided_rate']:.2f}</td></tr>"
         )
     return '<table class="leaderboard">\n' + "\n".join(out) + "\n</table>\n"

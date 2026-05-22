@@ -228,12 +228,12 @@ def render_variant_comparison_card(
                  + "</div>")
     sections.append(("Per-variant aggregates", bars_html))
 
-    # 3. Decision-parity rate per variant
-    sections.append(("Decision-parity rate per variant", figure_to_html_chunk(bar_with_baseline(
+    # 3. Overlap with V1 per variant — % of cells where rule and V1 picked the same winner.
+    sections.append(("Overlap with V1 per variant", figure_to_html_chunk(bar_with_baseline(
         [r.parity_match_rate if r.parity_match_rate is not None else 0.0 for r in rows],
         labels, baseline_value=None,
-        title="% cells where rule winner matches V1 baseline winner",
-        y_label="match rate (among cells decided by both)",
+        title="Overlap with V1 — % cells where rule winner = V1 baseline winner",
+        y_label="overlap with V1 (among cells decided by both)",
     ))))
 
     # 4. Mini 27-cell parity heatmaps per variant
