@@ -1,0 +1,21 @@
+{
+  "merchant_id": 372,
+  "merchant_name": "Portronics",
+  "flag_meanings": {
+    "S1": "affluence",
+    "S2": "discount_lover",
+    "S3": "risk_score",
+    "A1": "cod_fees",
+    "A2": "upi_discount"
+  },
+  "experiment_start_date": "2026-03-20",
+  "experiment_end_date": "2026-05-18",
+  "v1_config": {
+    "optimizing_metric": "prepaid",
+    "sufficing_metric": "conversion_rate",
+    "optimizing_threshold": 0.01,
+    "sufficing_threshold": 0.005,
+    "min_orders_for_convergence": 200,
+    "control_population_percentage": 0.2
+  }
+}

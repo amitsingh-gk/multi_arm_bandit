@@ -1,0 +1,1053 @@
+{
+  "schema_version": "1.0",
+  "merchant_id": 256,
+  "merchant_name": "Plum Goodness [variant]",
+  "flag_meanings": {
+    "S1": "affluence",
+    "S2": "discount_lover",
+    "S3": "risk_score",
+    "A1": "show_price",
+    "A2": "enable_preferred_panel"
+  },
+  "daily_total_requests": {
+    "mean": 4990.466666666666,
+    "std": 2514.530824362005
+  },
+  "daily_signal_population_rate": {
+    "mean": 0.8625910642872305,
+    "std": 0.014696888494317027
+  },
+  "daily_eligible_among_populated_rate": {
+    "mean": 1.3705635128532514,
+    "std": 0.11317428286259847
+  },
+  "joint_cell_pmf": {
+    "H|H|H": 0.000628613122298928,
+    "H|H|L": 0.017219509457259922,
+    "H|H|M": 0.00946287253746422,
+    "H|L|H": 0.0018970646012235505,
+    "H|L|L": 0.03230622439243419,
+    "H|L|M": 0.018779817028680475,
+    "H|M|H": 0.0007520906998933602,
+    "H|M|L": 0.021395296626817085,
+    "H|M|M": 0.008879160352472357,
+    "L|H|H": 0.0018297131952629512,
+    "L|H|L": 0.04753886737385643,
+    "L|H|M": 0.031048998147836335,
+    "L|L|H": 0.015569400011225235,
+    "L|L|L": 0.1919402817533816,
+    "L|L|M": 0.1811640567996857,
+    "L|M|H": 0.003479822641297637,
+    "L|M|L": 0.07289667171802211,
+    "L|M|M": 0.03836785092888814,
+    "M|H|H": 0.0009878206207554583,
+    "M|H|L": 0.02485266879946119,
+    "M|H|M": 0.011808946511758433,
+    "M|L|H": 0.004231913341190998,
+    "M|L|L": 0.0627266094179716,
+    "M|L|M": 0.03310321602963462,
+    "M|M|H": 0.004815625526182859,
+    "M|M|L": 0.11266767693775608,
+    "M|M|M": 0.049649211427288543
+  },
+  "signal_marginal_pmf": {
+    "affluence": {
+      "H": 0.11132064881854409,
+      "L": 0.5838356625694562,
+      "M": 0.3048436886119998
+    },
+    "discount_lover": {
+      "H": 0.14537800976595386,
+      "L": 0.541718583375428,
+      "M": 0.31290340685861817
+    },
+    "risk_score": {
+      "H": 0.034192063759330975,
+      "L": 0.5835438064769602,
+      "M": 0.3822641297637088
+    }
+  },
+  "signal_cr_marginal": {
+    "affluence": {
+      "H": 0.4017343954825048,
+      "L": 0.31747130414719965,
+      "M": 0.4037264793607541
+    },
+    "discount_lover": {
+      "H": 0.3307080534321674,
+      "L": 0.34461965643714126,
+      "M": 0.37833183856502245
+    },
+    "risk_score": {
+      "H": 0.22652659225213395,
+      "L": 0.41600461671636046,
+      "M": 0.26851471192811416
+    }
+  },
+  "signal_action_truth": {
+    "M|H|H|0|1": {
+      "cr": 0.11538461538461539,
+      "prepaid_rate": 0.6666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|H|0|0": {
+      "cr": 0.3076923076923077,
+      "prepaid_rate": 0.5,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|H|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.8855116514690983,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|H|control|control": {
+      "cr": 0.058823529411764705,
+      "prepaid_rate": 1.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|H|1|0": {
+      "cr": 0.16666666666666666,
+      "prepaid_rate": 0.5,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|L|0|1": {
+      "cr": 0.5013404825737265,
+      "prepaid_rate": 0.9037433155080213,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|L|0|0": {
+      "cr": 0.523943661971831,
+      "prepaid_rate": 0.8655913978494624,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|L|1|1": {
+      "cr": 0.4875,
+      "prepaid_rate": 0.9487179487179487,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|L|control|control": {
+      "cr": 0.46900269541778977,
+      "prepaid_rate": 0.9425287356321839,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|L|1|0": {
+      "cr": 0.47665847665847666,
+      "prepaid_rate": 0.9226804123711341,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|L|0|1": {
+      "cr": 0.4892086330935252,
+      "prepaid_rate": 0.8933823529411765,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|L|0|0": {
+      "cr": 0.5035211267605634,
+      "prepaid_rate": 0.8426573426573427,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|L|1|1": {
+      "cr": 0.47315436241610737,
+      "prepaid_rate": 0.9574468085106383,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|L|control|control": {
+      "cr": 0.4865350089766607,
+      "prepaid_rate": 0.9630996309963099,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|L|1|0": {
+      "cr": 0.4492512479201331,
+      "prepaid_rate": 0.9592592592592593,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|L|0|1": {
+      "cr": 0.37331806470083023,
+      "prepaid_rate": 0.9585889570552147,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|L|0|0": {
+      "cr": 0.38064516129032255,
+      "prepaid_rate": 0.8440677966101695,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|L|1|1": {
+      "cr": 0.4089121887287025,
+      "prepaid_rate": 0.9423076923076923,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|L|control|control": {
+      "cr": 0.42479108635097496,
+      "prepaid_rate": 0.8655737704918033,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|L|1|0": {
+      "cr": 0.38791946308724834,
+      "prepaid_rate": 0.9342560553633218,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|L|0|1": {
+      "cr": 0.37479917374340144,
+      "prepaid_rate": 0.7847519902020821,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|L|0|0": {
+      "cr": 0.37540207029650857,
+      "prepaid_rate": 0.9127589967284624,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|L|1|1": {
+      "cr": 0.3423121387283237,
+      "prepaid_rate": 0.8855116514690983,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|L|control|control": {
+      "cr": 0.37627348879329864,
+      "prepaid_rate": 0.7782791817087846,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|L|1|0": {
+      "cr": 0.3688233688233688,
+      "prepaid_rate": 0.9015544041450777,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|M|0|1": {
+      "cr": 0.33843537414965985,
+      "prepaid_rate": 0.6432160804020101,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|M|0|0": {
+      "cr": 0.36816720257234725,
+      "prepaid_rate": 0.6768558951965066,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|M|1|1": {
+      "cr": 0.2840909090909091,
+      "prepaid_rate": 0.8,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|M|control|control": {
+      "cr": 0.3018181818181818,
+      "prepaid_rate": 0.8253012048192772,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|M|1|0": {
+      "cr": 0.3228621291448517,
+      "prepaid_rate": 0.7783783783783784,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|H|0|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.7847519902020821,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|H|0|0": {
+      "cr": 0.15789473684210525,
+      "prepaid_rate": 0.6666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|H|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.8855116514690983,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|H|control|control": {
+      "cr": 0.08333333333333333,
+      "prepaid_rate": 0.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|H|1|0": {
+      "cr": 0.07692307692307693,
+      "prepaid_rate": 1.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|H|0|1": {
+      "cr": 0.175,
+      "prepaid_rate": 0.42857142857142855,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|H|0|0": {
+      "cr": 0.25,
+      "prepaid_rate": 0.125,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|H|1|1": {
+      "cr": 0.2,
+      "prepaid_rate": 0.5,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|H|control|control": {
+      "cr": 0.14705882352941177,
+      "prepaid_rate": 0.6,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|H|1|0": {
+      "cr": 0.21212121212121213,
+      "prepaid_rate": 0.5714285714285714,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|H|0|1": {
+      "cr": 0.30120481927710846,
+      "prepaid_rate": 0.32,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|H|0|0": {
+      "cr": 0.3770491803278688,
+      "prepaid_rate": 0.4782608695652174,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|H|1|1": {
+      "cr": 0.20689655172413793,
+      "prepaid_rate": 0.4166666666666667,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|H|control|control": {
+      "cr": 0.14285714285714285,
+      "prepaid_rate": 0.5,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|H|1|0": {
+      "cr": 0.15384615384615385,
+      "prepaid_rate": 0.625,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|M|0|1": {
+      "cr": 0.27718040621266427,
+      "prepaid_rate": 0.7887931034482759,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|M|0|0": {
+      "cr": 0.31343283582089554,
+      "prepaid_rate": 0.7362637362637363,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|M|1|1": {
+      "cr": 0.32181425485961124,
+      "prepaid_rate": 0.7516778523489933,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|M|control|control": {
+      "cr": 0.2872093023255814,
+      "prepaid_rate": 0.8421052631578947,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|M|1|0": {
+      "cr": 0.2755651237890204,
+      "prepaid_rate": 0.83203125,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|H|0|1": {
+      "cr": 0.2986111111111111,
+      "prepaid_rate": 0.27906976744186046,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|H|0|0": {
+      "cr": 0.3,
+      "prepaid_rate": 0.28125,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|H|1|1": {
+      "cr": 0.21428571428571427,
+      "prepaid_rate": 0.3541666666666667,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|H|control|control": {
+      "cr": 0.15151515151515152,
+      "prepaid_rate": 0.5777777777777777,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|H|1|0": {
+      "cr": 0.17054263565891473,
+      "prepaid_rate": 0.29545454545454547,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|M|0|1": {
+      "cr": 0.24675324675324675,
+      "prepaid_rate": 0.868421052631579,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|M|0|0": {
+      "cr": 0.25,
+      "prepaid_rate": 0.8913043478260869,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|M|1|1": {
+      "cr": 0.17647058823529413,
+      "prepaid_rate": 0.9259259259259259,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|M|control|control": {
+      "cr": 0.32,
+      "prepaid_rate": 0.8392857142857143,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|M|1|0": {
+      "cr": 0.3389830508474576,
+      "prepaid_rate": 0.7,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|L|0|1": {
+      "cr": 0.4991304347826087,
+      "prepaid_rate": 0.8432055749128919,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|L|0|0": {
+      "cr": 0.4657762938230384,
+      "prepaid_rate": 0.899641577060932,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|L|1|1": {
+      "cr": 0.5082872928176796,
+      "prepaid_rate": 0.8478260869565217,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|L|control|control": {
+      "cr": 0.5008976660682226,
+      "prepaid_rate": 0.921146953405018,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|L|1|0": {
+      "cr": 0.5027203482045702,
+      "prepaid_rate": 0.9314574314574314,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|M|0|1": {
+      "cr": 0.26218487394957984,
+      "prepaid_rate": 0.7628205128205128,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|M|0|0": {
+      "cr": 0.26262626262626265,
+      "prepaid_rate": 0.6794871794871795,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|M|1|1": {
+      "cr": 0.23107569721115537,
+      "prepaid_rate": 0.8706896551724138,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|M|control|control": {
+      "cr": 0.2449725776965265,
+      "prepaid_rate": 0.9029850746268657,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|M|1|0": {
+      "cr": 0.21022727272727273,
+      "prepaid_rate": 0.8558558558558559,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|L|0|1": {
+      "cr": 0.45603576751117736,
+      "prepaid_rate": 0.8921568627450981,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|L|0|0": {
+      "cr": 0.437410071942446,
+      "prepaid_rate": 0.9013157894736842,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|L|1|1": {
+      "cr": 0.43435754189944137,
+      "prepaid_rate": 0.9485530546623794,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|L|control|control": {
+      "cr": 0.458128078817734,
+      "prepaid_rate": 0.9480286738351255,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|L|1|0": {
+      "cr": 0.3987635239567233,
+      "prepaid_rate": 0.9573643410852714,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|H|0|1": {
+      "cr": 0.3132530120481928,
+      "prepaid_rate": 0.3076923076923077,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|H|0|0": {
+      "cr": 0.31645569620253167,
+      "prepaid_rate": 0.32,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|H|1|1": {
+      "cr": 0.23728813559322035,
+      "prepaid_rate": 0.42857142857142855,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|H|control|control": {
+      "cr": 0.2602739726027397,
+      "prepaid_rate": 0.5789473684210527,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|L|H|1|0": {
+      "cr": 0.18072289156626506,
+      "prepaid_rate": 0.26666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|L|0|1": {
+      "cr": 0.4626334519572954,
+      "prepaid_rate": 0.8846153846153846,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|L|0|0": {
+      "cr": 0.46503496503496505,
+      "prepaid_rate": 0.8721804511278195,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|L|1|1": {
+      "cr": 0.39197530864197533,
+      "prepaid_rate": 0.984251968503937,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|L|control|control": {
+      "cr": 0.40822784810126583,
+      "prepaid_rate": 0.937984496124031,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|L|1|0": {
+      "cr": 0.382262996941896,
+      "prepaid_rate": 0.968,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|L|0|1": {
+      "cr": 0.3756038647342995,
+      "prepaid_rate": 0.8681672025723473,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|L|0|0": {
+      "cr": 0.3894736842105263,
+      "prepaid_rate": 0.8558558558558559,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|L|1|1": {
+      "cr": 0.3346153846153846,
+      "prepaid_rate": 0.9310344827586207,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|L|control|control": {
+      "cr": 0.3516609392898053,
+      "prepaid_rate": 0.9478827361563518,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|L|1|0": {
+      "cr": 0.3325917686318131,
+      "prepaid_rate": 0.9364548494983278,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|H|0|1": {
+      "cr": 0.27380952380952384,
+      "prepaid_rate": 0.4782608695652174,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|H|0|0": {
+      "cr": 0.3088235294117647,
+      "prepaid_rate": 0.42857142857142855,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|H|1|1": {
+      "cr": 0.25806451612903225,
+      "prepaid_rate": 0.5,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|H|control|control": {
+      "cr": 0.18518518518518517,
+      "prepaid_rate": 0.6,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|M|H|1|0": {
+      "cr": 0.21052631578947367,
+      "prepaid_rate": 0.8125,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|H|0|1": {
+      "cr": 0.3076923076923077,
+      "prepaid_rate": 0.25,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|H|0|0": {
+      "cr": 0.07692307692307693,
+      "prepaid_rate": 1.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|H|1|1": {
+      "cr": 0.23076923076923078,
+      "prepaid_rate": 0.6666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|H|control|control": {
+      "cr": 0.1111111111111111,
+      "prepaid_rate": 0.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|H|H|1|0": {
+      "cr": 0.25,
+      "prepaid_rate": 1.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|H|0|1": {
+      "cr": 0.1935483870967742,
+      "prepaid_rate": 0.16666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|H|0|0": {
+      "cr": 0.24242424242424243,
+      "prepaid_rate": 0.375,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|H|1|1": {
+      "cr": 0.04,
+      "prepaid_rate": 0.0,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|H|control|control": {
+      "cr": 0.1891891891891892,
+      "prepaid_rate": 0.7142857142857143,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|H|H|1|0": {
+      "cr": 0.1891891891891892,
+      "prepaid_rate": 0.2857142857142857,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|M|0|1": {
+      "cr": 0.2523364485981308,
+      "prepaid_rate": 0.6666666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|M|0|0": {
+      "cr": 0.2604166666666667,
+      "prepaid_rate": 0.82,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|M|1|1": {
+      "cr": 0.25,
+      "prepaid_rate": 0.8909090909090909,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|M|control|control": {
+      "cr": 0.22330097087378642,
+      "prepaid_rate": 0.8913043478260869,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|M|1|0": {
+      "cr": 0.23636363636363636,
+      "prepaid_rate": 0.9230769230769231,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|M|0|1": {
+      "cr": 0.310126582278481,
+      "prepaid_rate": 0.9387755102040817,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|M|0|0": {
+      "cr": 0.2545454545454545,
+      "prepaid_rate": 0.8095238095238095,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|M|1|1": {
+      "cr": 0.29559748427672955,
+      "prepaid_rate": 0.8723404255319149,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|M|control|control": {
+      "cr": 0.24503311258278146,
+      "prepaid_rate": 0.8378378378378378,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|M|M|1|0": {
+      "cr": 0.26582278481012656,
+      "prepaid_rate": 0.9285714285714286,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|M|0|1": {
+      "cr": 0.3520710059171598,
+      "prepaid_rate": 0.6302521008403361,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|M|0|0": {
+      "cr": 0.3887240356083086,
+      "prepaid_rate": 0.6030534351145038,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|M|1|1": {
+      "cr": 0.2802547770700637,
+      "prepaid_rate": 0.7840909090909091,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|M|control|control": {
+      "cr": 0.2696629213483146,
+      "prepaid_rate": 0.8541666666666666,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "H|L|M|1|0": {
+      "cr": 0.2926829268292683,
+      "prepaid_rate": 0.8020833333333334,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|M|0|1": {
+      "cr": 0.26443768996960487,
+      "prepaid_rate": 0.6264367816091954,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|M|0|0": {
+      "cr": 0.3102362204724409,
+      "prepaid_rate": 0.6192893401015228,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|M|1|1": {
+      "cr": 0.2472375690607735,
+      "prepaid_rate": 0.8435754189944135,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|M|control|control": {
+      "cr": 0.2194767441860465,
+      "prepaid_rate": 0.8543046357615894,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|M|M|1|0": {
+      "cr": 0.2370266479663394,
+      "prepaid_rate": 0.8461538461538461,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|L|0|1": {
+      "cr": 0.4325,
+      "prepaid_rate": 0.9364161849710982,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|L|0|0": {
+      "cr": 0.40332640332640335,
+      "prepaid_rate": 0.9278350515463918,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|L|1|1": {
+      "cr": 0.37639198218262804,
+      "prepaid_rate": 0.9408284023668639,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|L|control|control": {
+      "cr": 0.4126984126984127,
+      "prepaid_rate": 0.9505494505494505,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "M|H|L|1|0": {
+      "cr": 0.4492099322799097,
+      "prepaid_rate": 0.8693467336683417,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|M|0|1": {
+      "cr": 0.37479917374340144,
+      "prepaid_rate": 0.7847519902020821,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|M|0|0": {
+      "cr": 0.25470996529499257,
+      "prepaid_rate": 0.8413625304136253,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|M|1|1": {
+      "cr": 0.0,
+      "prepaid_rate": 0.8855116514690983,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|M|control|control": {
+      "cr": 0.37627348879329864,
+      "prepaid_rate": 0.7782791817087846,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    },
+    "L|L|M|1|0": {
+      "cr": 0.0,
+      "prepaid_rate": 0.9015544041450777,
+      "n_requests": 0,
+      "historical_weight": 0.0
+    }
+  },
+  "merchant_wide_action_truth": {
+    "0|0": {
+      "cr": 0.37627348879329864,
+      "prepaid_rate": 0.7782791817087846
+    },
+    "0|1": {
+      "cr": 0.37479917374340144,
+      "prepaid_rate": 0.7847519902020821
+    },
+    "1|0": {
+      "cr": 0.3688233688233688,
+      "prepaid_rate": 0.9015544041450777
+    },
+    "1|1": {
+      "cr": 0.3423121387283237,
+      "prepaid_rate": 0.8855116514690983
+    },
+    "control|control": {
+      "cr": 0.344059501329531,
+      "prepaid_rate": 0.9038978494623656
+    }
+  },
+  "provenance": {
+    "fit_timestamp": "2026-05-20T07:15:55.755365",
+    "signals_csv": "/Users/amit/Desktop/MAB_V2/data/PLUMGOODNESS/signals.csv",
+    "experiment_csv": "/Users/amit/Desktop/MAB_V2/data/PLUMGOODNESS/experiment.csv",
+    "prior_strength": 0.0,
+    "overlap_start": "2026-03-20",
+    "overlap_end": "2026-04-05",
+    "n_overlap_days": 15,
+    "n_arms_per_cell": 5,
+    "experiment_end_date": "2026-04-06",
+    "fitted_from_history": false,
+    "empirical_daily_total": [
+      2775,
+      1609,
+      1433,
+      1260,
+      8252,
+      7760,
+      6611,
+      6183,
+      5263,
+      6436,
+      7157,
+      8269,
+      5199,
+      3486,
+      3164
+    ],
+    "empirical_daily_signal_population_rate": [
+      0.8590990990990991,
+      0.8377874456183965,
+      0.8618283321702721,
+      0.8420634920634921,
+      0.8922685409597674,
+      0.8827319587628866,
+      0.8724852518529723,
+      0.8756267184214782,
+      0.8540756222686681,
+      0.8593847110006215,
+      0.8531507614922453,
+      0.857298343209578,
+      0.8657434121946528,
+      0.8729202524383247,
+      0.8524020227560051
+    ],
+    "empirical_daily_eligible_rate": [
+      1.467281879194631,
+      1.5037091988130564,
+      1.5044534412955466,
+      1.6107445805843543,
+      1.3368192312915932,
+      1.3343065693430658,
+      1.3630374479889042,
+      1.3498337643147396,
+      1.3911012235817575,
+      1.3610558669318387,
+      1.3504749426793319,
+      1.3161235717308506,
+      1.27193956898467,
+      1.2218205718041406,
+      1.1757508342602891
+    ],
+    "empirical_daily_cr": [
+      0.21497998856489423,
+      0.2831771090281204,
+      0.2621097954790097,
+      0.24341720304271502,
+      0.3651325815300213,
+      0.375492341356674,
+      0.3833630119562452,
+      0.37110016420361247,
+      0.3878138493523109,
+      0.4023645058448459,
+      0.4169294203250061,
+      0.39206859592711685,
+      0.23056768558951965,
+      0.2837547068316299,
+      0.3115736360769473
+    ],
+    "empirical_aggregate_cr": 0.35314587192007635,
+    "empirical_aggregate_prepaid_rate": 0.8762237762237762,
+    "variant_of": "Plum Goodness",
+    "variant_winner_per_cell": {
+      "H|H|H": "0|1",
+      "H|H|L": "0|0",
+      "H|H|M": "1|0",
+      "H|L|H": "0|0",
+      "H|L|L": "0|0",
+      "H|L|M": "0|0",
+      "H|M|H": "0|0",
+      "H|M|L": "0|0",
+      "H|M|M": "0|1",
+      "L|H|H": "0|0",
+      "L|H|L": "0|0",
+      "L|H|M": "0|0",
+      "L|L|H": "0|0",
+      "L|L|L": "control|control",
+      "L|L|M": "control|control",
+      "L|M|H": "0|0",
+      "L|M|L": "control|control",
+      "L|M|M": "0|0",
+      "M|H|H": "0|0",
+      "M|H|L": "1|0",
+      "M|H|M": "0|0",
+      "M|L|H": "0|0",
+      "M|L|L": "1|1",
+      "M|L|M": "0|0",
+      "M|M|H": "0|0",
+      "M|M|L": "control|control",
+      "M|M|M": "1|1"
+    },
+    "variant_n_flipped_cells": 17,
+    "variant_flipped_cells": [
+      "M|H|H",
+      "H|M|L",
+      "L|M|L",
+      "L|L|L",
+      "H|M|H",
+      "H|L|H",
+      "L|M|H",
+      "M|M|M",
+      "L|L|H",
+      "H|H|M",
+      "M|L|L",
+      "M|M|H",
+      "H|H|H",
+      "L|H|H",
+      "H|M|M",
+      "M|H|L",
+      "L|L|M"
+    ]
+  }
+}

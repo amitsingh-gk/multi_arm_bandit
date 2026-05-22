@@ -1,0 +1,21 @@
+{
+  "merchant_id": 35428,
+  "merchant_name": "Bla Bli Blu",
+  "flag_meanings": {
+    "S1": "affluence",
+    "S2": "prepaid_usage_segment",
+    "S3": "risk_score",
+    "A1": "show_price",
+    "A2": "enable_preferred_panel"
+  },
+  "experiment_start_date": "2026-03-20",
+  "experiment_end_date": "2026-04-13",
+  "v1_config": {
+    "optimizing_metric": "conversion_rate",
+    "sufficing_metric": "prepaid",
+    "optimizing_threshold": 0.01,
+    "sufficing_threshold": 0.015,
+    "min_orders_for_convergence": 200,
+    "control_population_percentage": 0.2
+  }
+}

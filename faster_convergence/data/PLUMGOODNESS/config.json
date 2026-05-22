@@ -1,0 +1,21 @@
+{
+  "merchant_id": 256,
+  "merchant_name": "Plum Goodness",
+  "flag_meanings": {
+    "S1": "affluence",
+    "S2": "discount_lover",
+    "S3": "risk_score",
+    "A1": "show_price",
+    "A2": "enable_preferred_panel"
+  },
+  "experiment_start_date": "2026-03-20",
+  "experiment_end_date": "2026-04-06",
+  "v1_config": {
+    "optimizing_metric": "conversion_rate",
+    "sufficing_metric": "prepaid",
+    "optimizing_threshold": 0.01,
+    "sufficing_threshold": 0.01,
+    "min_orders_for_convergence": 500,
+    "control_population_percentage": 0.2
+  }
+}
