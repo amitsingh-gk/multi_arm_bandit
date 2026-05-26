@@ -215,6 +215,20 @@ python scripts/net_outcome.py            --merchant <MERCHANT> --size large
 
 Writes `runs/<merchant_lower>[/sizes/<size>]/variants/_summary/<ts>/{convergence_similarity,net_outcome}.{csv,md}`. **Without this step, the dashboard's Section 3 (Convergence Similarity by Cell + Performance vs V1) renders empty.**
 
+**What `net_outcome.csv` measures (the Day-91 ranking metric, post 2026-05-26):**
+
+Per (variant × strategy), each row reports the strategy's picks evaluated against **V1 baseline's own day-91 `final_grid`** — same reference for every strategy. For each cell, the strategy's pick is run through V1's threshold rule on baseline's grid: if `(pick_opt − control_opt) ≥ optimizing_threshold` AND `(pick_suf − control_suf) ≥ −sufficing_threshold`, use the pick's CR/Prepaid; otherwise V1 wouldn't ship → fall back to control's CR/Prepaid. Traffic-weighted by `joint_cell_pmf`.
+
+Because V1 baseline's own pick is argmax of threshold-passers on its own grid, V1 baseline's effective CR ≡ its actual pick's CR — and no other strategy's effective CR can exceed it. **V1 baseline = structural ceiling; ΔOpt ≤ 0 for every rule by construction.**
+
+Columns are semantically named (not role-named), so cross-merchant aggregation works for any optimising metric:
+- `proj_CR%` / `proj_Prepaid%` — day-91 conversion-rate and prepaid-rate of the strategy's effective picks
+- `ΔCR_pp` / `ΔPrepaid_pp` — vs V1 baseline (same grid, same V1-verdict filter)
+- `gap_vs_baseline_pp` — pmf-weighted positive gap in the merchant's *optimising* metric (= -ΔOpt for that merchant; always ≥ 0)
+- `termination_day` — day V1 declared `status="completed"` (null when the rule never converged)
+
+Rank by `Δ{Opt}_pp` (= `ΔCR_pp` for CR-optimising merchants like TMC/Plumgoodness/BLABLIBLU; `ΔPrepaid_pp` for Portronics). Speed is a separate axis, reported via `termination_day`. Realized cum-CR over the 90-day window is *not* in this file — it would bake in exploration cost, which is deliberately excluded.
+
 **7. Render the dashboard.**
 
 ```bash
@@ -418,9 +432,11 @@ V1's experiment grid has **two distinct metric columns**:
 
 The merchant config's `optimizing_metric="conversion_rate"` / `sufficing_metric="prepaid"` (lowercase) is the correct name for daily input but a **foot-gun for reading cumulative rates from the grid**. The convergence rules and offline projection layer all use V1's threshold rule (`evaluate_v1_decision`) which reads from the configured metric column — if the caller hands it the grid directly without bridging, it reads 0 from the lowercase column → no treatment ever beats control by 1pp → ships `("control", "control")`.
 
-**The bridge:** `simulator.rules.base.coalesce_cum_rates(df, optimizing_metric=..., sufficing_metric=...)` overwrites the configured-name column with values from the uppercase column (or computes from cum-counts when uppercase is absent, e.g., in tests). Idempotent: if the lowercase column already has non-zero values, it's a no-op. Called in `hard_stop.apply`, `traffic_convergence.apply`, and `scripts/compare_rule_to_baseline._terminal_state_from_final_grid`. `long_tail_projection` doesn't need it — its `_aggregate_per_arm` recomputes rates from cum-counts before the threshold call.
+**The bridge:** `simulator.rules.base.coalesce_cum_rates(df, optimizing_metric=..., sufficing_metric=...)` writes uppercase cum-rate values into the corresponding lowercase column, idempotently (no-op if lowercase already has non-zero values). Called in `hard_stop.apply`, `traffic_convergence.apply`, `scripts/compare_rule_to_baseline._terminal_state_from_final_grid`, and `scripts/net_outcome._load_baseline_grid_lookup`. `long_tail_projection` doesn't need it — its `_aggregate_per_arm` recomputes rates from cum-counts before the threshold call.
 
-Diagnostic: if every variant + every rule + every cell projects to `("control","control")` in `convergence_similarity.csv` / `net_outcome.csv`, the threshold rule is reading 0 from a stale column. Check that the rule's call site uses `coalesce_cum_rates` before `evaluate_v1_decision`.
+**Mapping is by metric NAME, not role** (fixed 2026-05-26 — prior version was role-based and corrupted Portronics): `conversion_rate` ← uppercase `CR`, `prepaid` ← uppercase `Prepaid`. So for a merchant with `optimizing_metric="prepaid"` (Portronics), the lowercase `prepaid` column correctly receives the prepaid cum-rate values, not CR's. The fallback "compute from cum counts" branch also keys on the metric name (`prepaid` → `prepaid_orders / orders`; everything else → `orders / requests`).
+
+Diagnostic: if every variant + every rule + every cell projects to `("control","control")` in `convergence_similarity.csv` / `net_outcome.csv`, the threshold rule is reading 0 from a stale column. Check that the rule's call site uses `coalesce_cum_rates` before `evaluate_v1_decision`. For a Portronics-like merchant (non-CR optimising), also confirm `coalesce_cum_rates` was called from a version where the mapping is metric-name-based (post 2026-05-26).
 
 ## Glossary
 

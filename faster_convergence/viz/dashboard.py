@@ -8,7 +8,7 @@ non-technical reader without explaining 30 cards.
                                   it made on real data?
   3a. Convergence Similarity    — per signal-combination cell, do the strategies
                                   agree on the winner across variants?
-  3b. Performance vs V1         — projected ΔCR_pp per (rule × variant), plus
+  3b. Performance vs V1         — Day-91 ΔCR_pp per (rule × variant), plus
                                   mean days to converge.
 
 Writes:
@@ -47,9 +47,9 @@ from viz._chart_utils import (  # noqa: E402
 from viz._rank_utils import (  # noqa: E402
     STRATEGIES_WITH_BASELINE,
     V1_BASELINE,
+    day91_delta_col,
     metric_label,
     per_merchant_size_ranks,
-    projected_delta_col,
 )
 
 
@@ -346,10 +346,16 @@ def _simulation_section(baseline_run_dir: Path) -> Tuple[str, List[Tuple[str, st
 
 def _rule_size_leaderboard(
     size_dfs: Dict[str, Dict[str, Optional[pd.DataFrame]]],
+    optimizing_metric: str = "conversion_rate",
+    sufficing_metric: Optional[str] = "prepaid",
+    sufficing_threshold: Optional[float] = 0.015,
 ) -> str:
-    """Rules × sizes leaderboard. Each cell shows mean projected ΔCR_pp at convergence,
-    mean days-to-terminate, and the rule's overlap % with V1 across the size's
-    variants. The deciding view for size-conditioned shipping."""
+    """Rules × sizes leaderboard. Each cell shows the merchant's <strong>own
+    optimising-metric Day-91 Δ</strong> (Prepaid for Portronics; CR for the
+    others), the sufficing-metric Day-91 Δ alongside, mean days-to-terminate,
+    and the rule's overlap % with V1. The cell is shaded red if the rule
+    breaches V1's sufficing guardrail — even if it nominally wins on the
+    optimising metric, that's a Day-91 win V1 itself wouldn't ship."""
     sizes = [s for s in SIZE_ORDER if s in size_dfs and size_dfs[s].get("net") is not None]
     if not sizes:
         return "<p class=\"caption\">No per-size data yet.</p>"
@@ -385,6 +391,19 @@ def _rule_size_leaderboard(
     ) + '</tr>'
     rows_html.append(head)
 
+    # Headline = Day-91 Δ on V1 baseline's grid. Every strategy's pick is
+    # evaluated against V1 baseline's own day-91 cum-CR / cum-Prepaid columns,
+    # so V1 baseline = ceiling by construction. No exploration cost / regret /
+    # harvest-concentration drag enters the metric — pure pick quality on
+    # baseline's data.
+    def _pick_col(df, m):
+        pc = f"Δ{metric_label(m)}_pp"
+        return (pc, "proj") if pc in df.columns else (None, "none")
+
+    opt_label = metric_label(optimizing_metric)
+    suf_label = metric_label(sufficing_metric) if sufficing_metric else None
+    guard_pp = (sufficing_threshold * 100.0) if sufficing_threshold is not None else None
+
     for rule in RULES_ONLY:
         cells = [f'<td class="rule-name">{rule}</td>']
         for size in sizes:
@@ -393,15 +412,41 @@ def _rule_size_leaderboard(
             if sub.empty:
                 cells.append('<td class="inprog">—</td>')
                 continue
-            mean_dcr = float(sub["ΔCR_pp"].mean())
+            opt_col, opt_src = _pick_col(sub, optimizing_metric)
+            suf_col, _ = _pick_col(sub, sufficing_metric) if sufficing_metric else (None, "none")
+            if opt_col is None:
+                cells.append('<td class="inprog">—</td>')
+                continue
+            mean_opt = float(sub[opt_col].mean())
+            mean_suf = (
+                float(sub[suf_col].mean()) if suf_col else float("nan")
+            )
             days_col = "termination_day" if "termination_day" in sub.columns else "days_run"
-            mean_days = float(sub[days_col].fillna(sub.get("days_run", 0)).mean()) if days_col in sub.columns else float("nan")
-            klass = "match" if mean_dcr > 0 else ("mismatch" if mean_dcr < -0.05 else "")
+            mean_days = (
+                float(sub[days_col].fillna(sub.get("days_run", 0)).mean())
+                if days_col in sub.columns else float("nan")
+            )
+            sufficing_fail = (
+                pd.notna(mean_suf) and guard_pp is not None and mean_suf < -guard_pp
+            )
+            if sufficing_fail:
+                klass = "mismatch"  # sufficing breached → red regardless of optimising sign
+            elif mean_opt > 0:
+                klass = "match"
+            elif mean_opt < -0.05:
+                klass = "mismatch"
+            else:
+                klass = ""
             m, n = overlap_by_size_rule.get(size, {}).get(rule, (0, 0))
             overlap_txt = f"{(100.0 * m / n):.0f}% overlap" if n else "— overlap"
+            suf_txt = (
+                f"{mean_suf:+.3f}pp {suf_label}" if (suf_label and pd.notna(mean_suf)) else "—"
+            ) + (" <strong>(sufficing fail)</strong>" if sufficing_fail else "")
+            src_tag = "" if opt_src == "realized" else " <em>(proj)</em>"
             cells.append(
                 f'<td class="{klass}">'
-                f'<strong>{mean_dcr:+.3f}pp</strong>'
+                f'<strong>{mean_opt:+.3f}pp {opt_label}</strong>{src_tag}'
+                f'<br><span class="tag">{suf_txt}</span>'
                 f'<br><span class="tag">{mean_days:.1f}d mean</span>'
                 f'<br><span class="tag">{overlap_txt}</span>'
                 f'</td>'
@@ -409,14 +454,18 @@ def _rule_size_leaderboard(
         rows_html.append("<tr>" + "".join(cells) + "</tr>")
     rows_html.append("</table>")
 
+    guard_pp_txt = f"{guard_pp:.1f}pp" if guard_pp is not None else "—"
     caption = (
         '<p class="caption">'
-        'Each cell: mean projected ΔCR_pp (rule\'s converged-day CR − V1 baseline\'s '
-        'converged-day CR, within-variant), mean days-to-terminate, and overlap with V1 '
-        '(fraction of cells where the rule and V1 picked the same winner). Green = rule '
-        'beats V1 on average; red = rule loses ≥0.05pp; blank = within noise. The Δ does '
-        '<em>not</em> bake in experimental cost — it\'s a head-to-head of what each side '
-        'would ship at its own convergence day. '
+        f'Each cell: mean <strong>Day-91 Δ{opt_label}</strong> '
+        f'(rule\'s picked-arm cum-rate on V1 baseline\'s day-91 grid, minus V1 baseline\'s '
+        f'picked-arm cum-rate on the same grid, weighted by cell PMF — this merchant\'s '
+        f'<em>optimising</em> metric). V1 baseline is the structural ceiling: rules can match '
+        f'(Δ = 0) when picks agree, or fall short (Δ &lt; 0). Δ &gt; 0 only via the '
+        f'sufficing-guardrail edge case. Also shown: mean Δ{suf_label or "sufficing"} '
+        f'(flagged red if it drops more than {guard_pp_txt} = V1\'s guardrail), mean '
+        f'days-to-terminate, and overlap with V1. Green = rule ties V1 within rounding AND '
+        f'passes sufficing; red = rule loses on Δ{opt_label} OR breaches sufficing. '
         '<strong>The deciding view for size-conditioned rule shipping.</strong>'
         '</p>'
     )
@@ -429,22 +478,40 @@ def _per_merchant_rule_aggs(
     net_df: pd.DataFrame,
     sim_df: Optional[pd.DataFrame],
     optimizing_metric: str,
+    sufficing_metric: Optional[str] = None,
+    sufficing_threshold: Optional[float] = None,
 ) -> pd.DataFrame:
     """Per-rule mean across this merchant's variants for one size.
 
-    Reads the merchant's optimising-metric ΔPP columns from `net_outcome.csv`
-    (e.g. `ΔCR_pp` for a CR-optimising merchant, `ΔPrepaid_pp` for a
-    prepaid-optimising merchant). Rank-driving column is `projected_pp` — the
-    convergence-day Δ in the optimising metric (rule's post-convergence
-    steady-state CR vs V1's post-convergence steady-state CR), with no
-    experimental-cost amortization.
+    Reads the optimising-metric **Day-91 ΔPP** column from `net_outcome.csv`
+    (`ΔCR_pp` for CR-optimising merchants, `ΔPrepaid_pp` for Prepaid-optimising).
+    Each row's Δ is the strategy's picked-arm cum-rate minus V1 baseline's
+    picked-arm cum-rate, BOTH looked up on V1 baseline's day-91 `final_grid`
+    (the same reference for every strategy). V1 baseline is structurally the
+    ceiling — `ΔCR_pp` ≤ 0 for every other strategy by construction (modulo
+    sufficing-guardrail edge cases).
+
+    The rank-driving column is `rank_pp` — the Day-91 Δ in the optimising
+    metric, **after applying V1's sufficing guardrail**: if a rule's
+    sufficing-metric drop exceeds `sufficing_threshold` (a fraction; 0.01 = 1pp),
+    `rank_pp` is clamped to `min(actual_opt_pp, 0.0)`. A sufficing-breaching
+    optimising win is not a real win.
     """
     if net_df is None or net_df.empty:
         return pd.DataFrame()
-    proj_col = projected_delta_col(optimizing_metric)
-    if proj_col not in net_df.columns:
+    # Ranking is by Day-91 Δ in the optimising metric — every strategy's picks
+    # are looked up against V1 baseline's day-91 final_grid (same reference).
+    # V1 baseline = ceiling by construction; no exploration / regret in the metric.
+    day91_col = day91_delta_col(optimizing_metric)
+    if day91_col not in net_df.columns:
         return pd.DataFrame()
-    rules = net_df[net_df["strategy"] != "baseline"].dropna(subset=[proj_col])
+    data_source = "baseline_grid"
+    suf_col = (
+        day91_delta_col(sufficing_metric)
+        if sufficing_metric and day91_delta_col(sufficing_metric) in net_df.columns
+        else None
+    )
+    rules = net_df[net_df["strategy"] != "baseline"].dropna(subset=[day91_col])
     if rules.empty:
         return pd.DataFrame()
     # Per-rule overlap with V1 baseline from this merchant's sim_df.
@@ -458,82 +525,119 @@ def _per_merchant_rule_aggs(
             n_both = len(both)
             n_match = int((both[rule_name] == both["baseline"]).sum()) if n_both else 0
             overlap[rule_name] = (n_match, n_both)
+    # V1's guardrail in pp: drop > sufficing_threshold (a fraction) → fail.
+    guard_pp = sufficing_threshold * 100.0 if sufficing_threshold is not None else None
     rows = []
     for rule_name, sub in rules.groupby("strategy"):
         days = sub["termination_day"].fillna(sub["days_run"]).astype(float)
         om = overlap.get(str(rule_name), (0, 0))
+        opt_pp = float(sub[day91_col].mean())
+        if suf_col is not None and guard_pp is not None:
+            suf_pp = float(sub[suf_col].mean())
+            sufficing_pass = suf_pp >= -guard_pp
+        else:
+            suf_pp = float("nan")
+            sufficing_pass = True
+        # Clamp rank: if sufficing fails, the rule's optimising win doesn't count
+        # — it ranks at or below v1_baseline (which sits at 0pp).
+        rank_pp = opt_pp if sufficing_pass else min(opt_pp, 0.0)
         rows.append({
             "rule": str(rule_name),
-            "projected_pp": float(sub[proj_col].mean()),
+            "day91_pp": opt_pp,
+            "sufficing_pp": suf_pp,
+            "sufficing_pass": sufficing_pass,
+            "rank_pp": rank_pp,
             "days": float(days.mean()),
             "overlap_match": om[0],
             "overlap_n": om[1],
+            "data_source": data_source,
         })
     df = pd.DataFrame(rows)
-    return df.sort_values("projected_pp", ascending=False, na_position="last").reset_index(drop=True)
+    return df.sort_values("rank_pp", ascending=False, na_position="last").reset_index(drop=True)
 
 
 def _rule_rank_matrix_html(
     size_dfs: Dict[str, Dict[str, Optional[pd.DataFrame]]],
     optimizing_metric: str,
+    sufficing_metric: Optional[str] = None,
+    sufficing_threshold: Optional[float] = None,
 ) -> str:
     """Strategies × sizes matrix for ONE merchant. 7 rows: 6 rules + v1_baseline.
 
     v1_baseline (no-rule, V1's own convergence) is included as a strategy at
     Δ{Opt} = 0pp by construction — the reference. Anything ranked below
-    v1_baseline at a given size lost to doing nothing post-convergence.
+    v1_baseline at a given size lost to doing nothing on Day-91 metric.
     Ranks are **fractional** within each size (ties get the average ordinal,
     e.g. a 3-way tie at the top → all rank 2.0). Rows are ordered by mean
     fractional rank across the sizes that have data; ties broken by the
     `STRATEGIES_WITH_BASELINE` listing.
 
-    Ranking column is **projected Δ in the merchant's optimising metric** —
-    the post-convergence steady-state delta (rule's converged-day CR minus V1
-    baseline's converged-day CR), with no experimental-cost amortization. A
-    rule that exits on day 3 with bad picks ranks worse than V1 even though
-    it terminated earlier; the comparison is "what would you ship?" only.
+    Ranking column is **Day-91 Δ in the merchant's optimising metric** — the
+    picked-arm steady-state delta (rule's picked-arm Day-91 metric minus V1
+    baseline's picked-arm Day-91 metric, traffic-weighted by `joint_cell_pmf`).
+    Baseline has 90 days of maturity behind its picks; a fast rule has fewer.
+    A fast rule that picks the same arm as baseline ties at 0pp; a fast rule
+    that picks worse arms scores negative — and rightly ranks below v1_baseline.
+    Speed advantage (the rule's other axis of value) is shown alongside via
+    mean termination day in section 3b.
 
     A trailing "Overlap with V1" column shows the per-strategy fraction of
     cells where the rule's converged winner matched V1 baseline's winner
     (aggregated across sizes). Useful sanity check: a rule with high overlap
     is mostly rubberstamping V1; very low overlap means it's making different
-    bets — the projected Δ tells you whether those bets paid off.
+    bets — the Day-91 Δ tells you whether those bets paid off.
     """
     sizes = [s for s in SIZE_ORDER if s in size_dfs and size_dfs[s].get("net") is not None]
     if not sizes:
         return "<p class='caption'><em>No per-size net_outcome data on disk.</em></p>"
 
-    # Per-size aggregations: rule → projected_pp (mean across this merchant's variants).
+    # Per-size aggregations: rule → rank_pp (mean across this merchant's variants).
     per_size_rules: Dict[str, pd.DataFrame] = {
-        s: _per_merchant_rule_aggs(size_dfs[s]["net"], size_dfs[s].get("sim"), optimizing_metric)
+        s: _per_merchant_rule_aggs(
+            size_dfs[s]["net"], size_dfs[s].get("sim"),
+            optimizing_metric, sufficing_metric, sufficing_threshold,
+        )
         for s in sizes
     }
-    # Build {strategy: {size: (rank, projected_pp)}} including v1_baseline at 0pp.
-    strategy_view: Dict[str, Dict[str, Tuple[float, float]]] = {}
-    # Per-strategy overlap totals across the sizes that contributed (so the
-    # "Overlap with V1" column averages over a consistent set of decisions).
+    # Track per-size data_source ('realized' vs 'proj') so the caption can warn
+    # if any size is falling back to projection (= runs not yet re-done with
+    # --eval-horizon 90).
+    data_sources: Dict[str, str] = {}
+    strategy_view: Dict[str, Dict[str, Tuple[float, float, float, bool]]] = {}
     overlap_totals: Dict[str, Tuple[int, int]] = {}
     for s in sizes:
         df = per_size_rules[s]
         if df.empty:
             continue
-        projected_by_strategy: Dict[str, float] = {}
+        rank_by_strategy: Dict[str, float] = {}
+        meta_by_strategy: Dict[str, Tuple[float, float, bool]] = {}
         for _, row in df.iterrows():
-            pp = row["projected_pp"]
-            if pd.isna(pp):
+            rp = row["rank_pp"]
+            if pd.isna(rp):
                 continue
-            projected_by_strategy[str(row["rule"])] = float(pp)
+            rule = str(row["rule"])
+            rank_by_strategy[rule] = float(rp)
+            meta_by_strategy[rule] = (
+                float(rp),                       # rank_pp (guardrail-enforced)
+                float(row["day91_pp"]),          # raw optimising Δ
+                bool(row.get("sufficing_pass", True)),
+            )
             m, n = int(row.get("overlap_match", 0)), int(row.get("overlap_n", 0))
             if n:
-                acc_m, acc_n = overlap_totals.get(str(row["rule"]), (0, 0))
-                overlap_totals[str(row["rule"])] = (acc_m + m, acc_n + n)
-        if not projected_by_strategy:
+                acc_m, acc_n = overlap_totals.get(rule, (0, 0))
+                overlap_totals[rule] = (acc_m + m, acc_n + n)
+            ds = row.get("data_source", "proj")
+            data_sources.setdefault(s, str(ds))
+        if not rank_by_strategy:
             continue
         # per_merchant_size_ranks injects v1_baseline at 0.0 and fractional-ranks all 7.
-        ranks = per_merchant_size_ranks(projected_by_strategy)
+        ranks = per_merchant_size_ranks(rank_by_strategy)
         for strat, rank in ranks.items():
-            pp = 0.0 if strat == V1_BASELINE else projected_by_strategy.get(strat, 0.0)
-            strategy_view.setdefault(strat, {})[s] = (rank, pp)
+            if strat == V1_BASELINE:
+                strategy_view.setdefault(strat, {})[s] = (rank, 0.0, 0.0, True)
+            else:
+                rp, raw, ok = meta_by_strategy.get(strat, (0.0, 0.0, True))
+                strategy_view.setdefault(strat, {})[s] = (rank, rp, raw, ok)
 
     # Order strategies by mean rank across sizes; tie-break by canonical listing.
     pref_index = {s: i for i, s in enumerate(STRATEGIES_WITH_BASELINE)}
@@ -545,16 +649,23 @@ def _rule_rank_matrix_html(
 
     ordered = sorted(strategy_view.keys(), key=mean_rank)
 
-    def fmt_cell(cell: Optional[Tuple[float, float]]) -> str:
+    def fmt_cell(cell: Optional[Tuple[float, float, float, bool]]) -> str:
         if cell is None:
             return '<td class="inprog">—</td>'
-        rank, pp = cell
-        klass = "match" if pp > 0 else ("mismatch" if pp < 0 else "")
+        rank, rank_pp, raw_pp, sufficing_ok = cell
+        # Sufficing breach always shades the cell red, regardless of CR sign;
+        # we also annotate the raw Δ so the reader sees the un-clamped value.
+        if not sufficing_ok:
+            klass = "mismatch"
+            note = (
+                f'<br><span class="tag">{raw_pp:+.3f}pp opt</span>'
+                f'<br><span class="tag"><strong>sufficing fail</strong></span>'
+            )
+        else:
+            klass = "match" if rank_pp > 0 else ("mismatch" if rank_pp < 0 else "")
+            note = f'<br><span class="tag">{rank_pp:+.3f}pp</span>'
         rank_txt = f"#{int(rank)}" if float(rank).is_integer() else f"#{rank:.1f}"
-        return (
-            f'<td class="{klass}"><strong>{rank_txt}</strong>'
-            f'<br><span class="tag">{pp:+.3f}pp</span></td>'
-        )
+        return f'<td class="{klass}"><strong>{rank_txt}</strong>{note}</td>'
 
     def mean_rank_label(strat: str) -> str:
         ranks = [v[0] for v in strategy_view.get(strat, {}).values()]
@@ -597,18 +708,30 @@ def _rule_rank_matrix_html(
     rows_html.append("</table>")
 
     label = metric_label(optimizing_metric)
+    suf_label = metric_label(sufficing_metric) if sufficing_metric else "sufficing"
+    guard_pp_txt = f"{(sufficing_threshold or 0) * 100:.1f}pp" if sufficing_threshold else "—"
+
     caption = (
         '<p class="caption">'
-        f'Each strategy\'s <strong>fractional rank</strong> (1 = best by projected Δ{label} at convergence) '
-        f'at each size for this merchant. Optimising metric = <code>{optimizing_metric}</code>. The 7th strategy '
-        f'is <code>v1_baseline</code> — V1\'s own convergence with no extra rule, Δ{label} = 0pp by definition. '
-        f'Anything ranked <em>below</em> v1_baseline lost to doing nothing on the post-convergence picks alone. '
-        f'Δ{label} is the rule\'s converged-day projected {label} minus V1\'s converged-day projected {label}, '
-        f'<em>not</em> weighted by experimental cost — if a rule\'s {label} after 3 days is 30% and V1\'s {label} '
-        'after 90 days is 32%, we compare those two numbers directly. The <strong>Overlap with V1</strong> column '
-        'is the fraction of cells where the rule and V1 picked the same winner (aggregated across sizes) — a high '
-        'overlap means the rule is mostly rubberstamping V1, low overlap means it\'s making different bets. '
-        'Ties get fractional ranks (e.g. a 3-way tie at the top → all rank 2.0).'
+        f'Each strategy\'s <strong>fractional rank</strong> (1 = best by <strong>Day-91 Δ{label}</strong>) '
+        f'at each size for this merchant. Optimising metric = <code>{optimizing_metric}</code>; '
+        f'sufficing metric = <code>{sufficing_metric}</code> with guardrail = {guard_pp_txt}. '
+        f'<strong>V1\'s sufficing semantics are enforced in the rank</strong>: a rule whose Day-91 '
+        f'Δ{suf_label} drops more than {guard_pp_txt} below baseline (a drop V1 itself would not ship) '
+        f'is clamped to ≤0pp before ranking, so it cannot beat v1_baseline. The cell shows '
+        f'<code>sufficing fail</code> in red when this clamp activates. The 7th strategy is '
+        f'<code>v1_baseline</code> (V1\'s own convergence, Δ{label} = 0pp by definition). '
+        f'Day-91 Δ{label} = picks-at-end × <code>signal_action_truth</code>, weighted by cell PMF. '
+        f'It is a <em>projection</em> from the picks each side would ship at day 91, NOT a cumulative '
+        f'measurement over the 90 days. Exploration cost is excluded. With <code>--eval-horizon 90</code>, '
+        f'both baseline and rules play out the full 90 days so the picks come from a fully-developed '
+        f'grid state — but for rule runs the picks themselves were made by the rule at <code>termination_day</code> '
+        f'and don\'t change after; only baseline\'s picks (extracted via V1\'s threshold rule on the day-91 '
+        f'grid) are informed by the full 90 days of data. On low-volume merchants where baseline never '
+        f'converges (status=in_progress) the baseline picks are projection-forced from incomplete data, '
+        f'and the metric tends to cluster baseline and rules within ±0.1pp. The <strong>Overlap with V1</strong> '
+        'column is the fraction of cells where the rule and V1 picked the same winner. Ties get fractional ranks. '
+        '<em>Caveat: single seed per (variant, rule) — treat ±0.1pp gaps as noise.</em>'
         '</p>'
     )
     return caption + "".join(rows_html)
@@ -809,7 +932,7 @@ def _similarity_section(sim_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str]
 # ---------- section 3b: performance vs v1 ----------
 
 def _performance_heatmap(net_df: pd.DataFrame) -> go.Figure:
-    """3 rules × N variants, projected ΔCR_pp vs each variant's V1 baseline."""
+    """6 rules × N variants, Day-91 ΔCR_pp vs each variant's V1 baseline."""
     rules = net_df[net_df["strategy"] != "baseline"]
     variants = sorted(rules["variant"].unique())
     pivot = rules.pivot(index="strategy", columns="variant", values="ΔCR_pp").reindex(
@@ -825,11 +948,11 @@ def _performance_heatmap(net_df: pd.DataFrame) -> go.Figure:
         texttemplate="%{text}",
         colorscale="RdYlGn",
         zmid=0.0,
-        hovertemplate="rule=%{y}<br>variant=%{x}<br>ΔCR=%{z:.3f}pp<extra></extra>",
-        colorbar=dict(title="ΔCR (pp)"),
+        hovertemplate="rule=%{y}<br>variant=%{x}<br>Day-91 ΔCR=%{z:.3f}pp<extra></extra>",
+        colorbar=dict(title="Day-91 ΔCR (pp)"),
     ))
     fig.update_layout(
-        title="Projected ΔCR_pp at convergence day — rule vs each variant's own V1 baseline (within-variant)",
+        title="Day-91 ΔCR_pp — rule's picked-arm steady-state CR vs V1 baseline's, per variant",
         margin=dict(l=180, r=20, t=50, b=120),
         xaxis=dict(tickangle=-30),
         height=320,
@@ -891,24 +1014,25 @@ def _performance_section(net_df: pd.DataFrame) -> Tuple[str, List[Tuple[str, str
     saved = baseline_days - rule_days_min if pd.notna(baseline_days) and pd.notna(rule_days_min) else float("nan")
 
     headline_items = [
-        ("best rule (mean ΔCR)", best_strat, ""),
-        ("best mean ΔCR_pp", best_str, klass),
+        ("best rule (Day-91 ΔCR)", best_strat, ""),
+        ("best Day-91 ΔCR_pp", best_str, klass),
         ("mean days V1 baseline", f"{baseline_days:.0f}" if pd.notna(baseline_days) else "—", ""),
-        ("days saved (best rule)", f"{saved:+.0f}" if pd.notna(saved) else "—",
+        ("days saved (fastest rule)", f"{saved:+.0f}" if pd.notna(saved) else "—",
          "pos" if pd.notna(saved) and saved > 0 else ""),
     ]
     headline = headline_block(headline_items)
 
     sections: List[Tuple[str, str]] = [
         ("",
-         "<p>If we shipped each rule's recommended winner-per-cell at its convergence day, "
-         "what would expected CR be vs V1's baseline winners shipped at V1's convergence day? "
-         "Heatmap rows = rules, columns = variants, color = ΔCR (pp) — head-to-head of the two "
-         "steady-state CR numbers, no experimental-cost weighting. Bar chart = how many days "
-         "each strategy took before terminating. "
-         "<em>Note: ΔCR_pp can be positive even when a rule picks wrong winners — because baseline's "
-         "undecided cells default to control.</em></p>"),
-        ("ΔCR_pp vs V1 baseline (converged-day, steady-state)",
+         "<p>What would the daily CR be on Day 91 under each rule's picks, compared to V1 baseline's? "
+         "By Day 91 each side's chosen winners have stabilised on traffic, so this is the picked-arm "
+         "steady-state CR (traffic-weighted by cell PMF). Baseline has 90 days of maturity behind its "
+         "picks — a fast rule has fewer. A fast rule that picks the same arm as baseline ties at "
+         "0pp here but wins on speed (see the bar chart below); a fast rule that picks worse arms "
+         "loses on Day-91 CR. <em>Note: an undecided cell projects to control, which can artificially "
+         "lift Day-91 CR on merchants where control beats some treatments — read alongside the "
+         "Day-91 ΔPrepaid in section 3 to catch sufficing-metric trade-offs.</em></p>"),
+        ("Day-91 ΔCR_pp vs V1 baseline (picked-arm steady-state)",
          figure_to_html_chunk(_performance_heatmap(net_df))),
         ("Time to terminate",
          figure_to_html_chunk(_days_chart(net_df))),
@@ -1021,13 +1145,23 @@ def render_dashboard(merchant: str) -> Tuple[Path, Path]:
     # New Section 3 (top): rule × size leaderboard — the deciding view for size-conditioned shipping.
     net_dfs_by_size = {s: size_dfs[s]["net"] for s in available_sizes if size_dfs[s].get("net") is not None}
     if net_dfs_by_size:
-        lb_html = _rule_size_leaderboard(size_dfs)
+        lb_html = _rule_size_leaderboard(
+            size_dfs,
+            optimizing_metric=cfg.v1.optimizing_metric,
+            sufficing_metric=cfg.v1.sufficing_metric,
+            sufficing_threshold=cfg.v1.sufficing_threshold,
+        )
         # Sub-block: per-rule rank by size for THIS merchant — mirrors the cross-merchant
         # dashboard's rule-rank matrix but computed from this merchant's variants alone.
-        rank_html = _rule_rank_matrix_html(size_dfs, cfg.v1.optimizing_metric)
+        rank_html = _rule_rank_matrix_html(
+            size_dfs,
+            cfg.v1.optimizing_metric,
+            sufficing_metric=cfg.v1.sufficing_metric,
+            sufficing_threshold=cfg.v1.sufficing_threshold,
+        )
         blocks.append(_wrap_section(
             "3. Rule × Size Leaderboard",
-            "Mean projected ΔCR_pp and mean days-to-terminate per rule across merchant sizes — the headline view for size-conditioned rule choice.",
+            "Mean Day-91 ΔCR_pp, Day-91 ΔPrepaid_pp (sufficing guardrail), and mean days-to-terminate per rule across merchant sizes — the headline view for size-conditioned rule choice.",
             "",
             [
                 ("", lb_html),

@@ -67,8 +67,12 @@ def _load_merchant(m: str) -> Dict[str, object]:
     try:
         cfg = load_merchant_config(m, REPO)
         optimizing_metric = cfg.v1.optimizing_metric
+        sufficing_metric = cfg.v1.sufficing_metric
+        sufficing_threshold = cfg.v1.sufficing_threshold
     except Exception:
         optimizing_metric = "conversion_rate"
+        sufficing_metric = "prepaid"
+        sufficing_threshold = 0.015
 
     # baseline comparison
     comp_csv = _latest(str(REPO / f"runs/{m}/base/baseline/*/comparison_to_prod.csv"))
@@ -128,6 +132,7 @@ def _load_merchant(m: str) -> Dict[str, object]:
             continue
         d = pd.read_csv(no)
         proj_col = projected_delta_col(optimizing_metric)
+        suf_col = projected_delta_col(sufficing_metric)
         if proj_col not in d.columns:
             continue
         rules = d[d["strategy"] != "baseline"].dropna(subset=[proj_col])
@@ -137,12 +142,24 @@ def _load_merchant(m: str) -> Dict[str, object]:
         best_rule[size] = (str(top["strategy"]), str(top["variant"]), float(top[proj_col]))
         # Per-rule mean across the 6 variants for this (merchant, size).
         # days_to_term: use termination_day where present, else days_run (matches dashboard.py:_termination_series).
+        guard_pp = sufficing_threshold * 100.0
         per_rule = {}
         for rule_name, sub in rules.groupby("strategy"):
             days = sub["termination_day"].fillna(sub["days_run"]).astype(float)
             overlap = v1_overlap.get(size, {}).get(rule_name)
+            opt_pp = float(sub[proj_col].mean())
+            sufficing_pp = (
+                float(sub[suf_col].mean()) if suf_col in sub.columns else float("nan")
+            )
+            sufficing_fail = (
+                not pd.isna(sufficing_pp) and sufficing_pp < -guard_pp
+            )
+            rank_pp = min(opt_pp, 0.0) if sufficing_fail else opt_pp
             per_rule[rule_name] = {
-                "projected": float(sub[proj_col].mean()),
+                "projected": opt_pp,
+                "sufficing_pp": sufficing_pp,
+                "sufficing_fail": sufficing_fail,
+                "rank_pp": rank_pp,
                 "days": float(days.mean()),
                 "overlap_match": overlap[0] if overlap else 0,
                 "overlap_n": overlap[1] if overlap else 0,
@@ -163,6 +180,8 @@ def _load_merchant(m: str) -> Dict[str, object]:
         "n_pairs": len(sat),
         "v1_config": arch.get("flag_meanings", {}),
         "optimizing_metric": optimizing_metric,
+        "sufficing_metric": sufficing_metric,
+        "sufficing_threshold": sufficing_threshold,
         "overall": overall,
         "per_pair_n": per_pair_n,
         "per_pair_within": per_pair_within,
@@ -280,34 +299,40 @@ EXCLUDED_FROM_RULE_AVG: set = set()
 def _per_merchant_strategy_ranks(d: Dict[str, object], size: str) -> Optional[Dict[str, float]]:
     """For one merchant × size, compute fractional ranks of all 7 strategies.
 
-    Returns `{strategy: rank}` (rank 1 = best projected ΔOpt at convergence for
-    this merchant × size — no experimental-cost amortization). v1_baseline is
-    auto-added at projected_pp=0 by per_merchant_size_ranks. Returns None if
-    the merchant has no rule data for this size.
+    Returns `{strategy: rank}` (rank 1 = best Day-91 ΔOpt for this merchant ×
+    size — picked-arm steady-state delta on V1 baseline's grid; no exploration
+    cost amortization). v1_baseline is auto-added at 0pp by per_merchant_size_ranks.
+    Returns None if the merchant has no rule data for this size.
+
+    Uses the `rank_pp` field pre-computed in `_load_merchant`, which applies
+    V1's sufficing guardrail: rules whose mean Δ-sufficing breaches
+    `sufficing_threshold × 100` pp are clamped to `min(projected, 0)` so they
+    cannot rank above v1_baseline on a sufficing-violating CR win.
     """
     rule_agg = d["rule_aggs"].get(size, {})
     if not rule_agg:
         return None
-    projected_by_strategy: Dict[str, float] = {}
+    rank_by_strategy: Dict[str, float] = {}
     any_data = False
     for rule_name, agg in rule_agg.items():
-        pp = agg.get("projected")
-        if pp is not None and not pd.isna(pp):
-            projected_by_strategy[rule_name] = float(pp)
-            any_data = True
+        pp = agg.get("rank_pp", agg.get("projected"))
+        if pp is None or pd.isna(pp):
+            continue
+        rank_by_strategy[rule_name] = float(pp)
+        any_data = True
     if not any_data:
         return None
-    return per_merchant_size_ranks(projected_by_strategy)
+    return per_merchant_size_ranks(rank_by_strategy)
 
 
 def _rule_aggregates_for_size(data: List[Dict[str, object]], size: str) -> pd.DataFrame:
     """Per-size strategy ranking aggregated across merchants by mean fractional rank.
 
     For each merchant, rank the 7 strategies (6 rules + v1_baseline at 0) by
-    that merchant's own optimising-metric **projected ΔOpt at convergence day**
-    (the rule's post-convergence steady-state minus V1's post-convergence
-    steady-state, with no experimental-cost amortization). Then average the
-    fractional ranks across merchants to produce the per-size headline.
+    that merchant's own optimising-metric **Day-91 ΔOpt** — the rule's picked-arm
+    steady-state minus V1's picked-arm steady-state, both traffic-weighted and
+    evaluated on Day 91 when picks have stabilised. Then average the fractional
+    ranks across merchants to produce the per-size headline.
 
     Why ranks not magnitudes: not all merchants use the same optimising metric,
     and even among CR-optimising merchants the absolute ΔCR scale varies with
@@ -372,7 +397,10 @@ def _rule_aggregates_for_size(data: List[Dict[str, object]], size: str) -> pd.Da
             if agg is None:
                 continue
             n_merchants_with_data += 1
-            lift = agg["projected"]
+            # Use sufficing-clamped rank_pp so a CR win that breaches V1's prepaid
+            # guardrail can't inflate the median lift — matches the per-merchant
+            # dashboard's clamp.
+            lift = agg.get("rank_pp", agg.get("projected"))
             if not pd.isna(lift):
                 bucket.append(lift)
                 own_metric_lifts.append(lift)
@@ -420,11 +448,11 @@ def _rule_aggregates_for_size(data: List[Dict[str, object]], size: str) -> pd.Da
 def _rule_rank_matrix_html(data: List[Dict[str, object]]) -> str:
     """7-strategy × 3-size matrix: avg fractional rank across merchants per size + mean.
 
-    The 7th strategy is `v1_baseline` (V1's own convergence, projected ΔOpt at
-    convergence = 0pp by construction). Anything ranked below v1_baseline at
-    the size-aggregate level lost to doing nothing on post-convergence picks
-    alone, across the cohort. The "Mean avg rank" column averages the per-size
-    avg-ranks and is the headline cross-size measure.
+    The 7th strategy is `v1_baseline` (V1's own convergence, Day-91 ΔOpt = 0pp
+    by construction). Anything ranked below v1_baseline at the size-aggregate
+    level picked worse arms than baseline across the cohort and would be
+    shipping a worse Day-91 metric on average. The "Mean avg rank" column
+    averages the per-size avg-ranks and is the headline cross-size measure.
     """
     per_size_df = {sz: _rule_aggregates_for_size(data, sz) for sz in ("native", "small", "large")}
     # Build {strategy: {size: avg_rank}} from the per-size DataFrames.
@@ -489,12 +517,11 @@ def _baseline_aware_table_html(headers: List[str], rows: List[List[str]], strate
 def _rule_rank_table_html(df: pd.DataFrame, size_label: str) -> str:
     """Per-size strategy ranking aggregated across merchants.
 
-    Columns: rank position, strategy, avg fractional rank, median projected ΔCR
-    at convergence (across CR-optimising merchants), median projected ΔPrepaid
-    at convergence (across prepaid-optimising merchants), mean days-to-
-    terminate, overlap with V1, SHIP/DROP from the 2-gate selector, note.
-    Medians are split by metric because pp of CR and pp of Prepaid are not
-    unit-homogeneous.
+    Columns: rank position, strategy, avg fractional rank, median Day-91 ΔCR
+    (across CR-optimising merchants), median Day-91 ΔPrepaid (across
+    prepaid-optimising merchants), mean days-to-terminate, overlap with V1,
+    SHIP/DROP from the 2-gate selector, note. Medians are split by metric
+    because pp of CR and pp of Prepaid are not unit-homogeneous.
     """
     def fmt_pp(v):
         if pd.isna(v): return "—"
@@ -670,7 +697,7 @@ def render_cross_dashboard() -> Tuple[Path, Path]:
          "<p class='caption'>Strict full-agreement: per variant, count of cells where ALL 7 strategies decided AND every strategy's chosen winner matches the variant's ground-truth winner. Range shown across the 6 variants. Larger size ⇒ more cells reach the convergence gate within 90 days ⇒ higher agreement.</p>"
          + _agreement_table(data)),
         ("Best ΔCR_pp rule per merchant × size",
-         "<p class='caption'>Best (rule, variant) by projected ΔCR_pp vs the variant's V1 baseline. Different merchants favor different rules — long-tail-shaped traffic suits long_tail_projection; flat or high-K merchants suit hard_stop variants.</p>"
+         "<p class='caption'>Best (rule, variant) by <strong>Day-91 ΔCR_pp</strong> vs the variant's V1 baseline — i.e., the picked-arm steady-state CR delta evaluated on Day 91. Different merchants favor different rules — long-tail-shaped traffic suits long_tail_projection; flat or high-K merchants suit hard_stop variants.</p>"
          + _best_rule_table(data)),
     ]
     # Strategy × size rank matrix: avg fractional rank across merchants per size + mean.
@@ -683,14 +710,17 @@ def render_cross_dashboard() -> Tuple[Path, Path]:
         "Strategy rank by size (avg across merchants)",
         "<p class='caption'>Each strategy's <strong>mean fractional rank</strong> across merchants at each size. "
         "Per (merchant × size), the 7 strategies (6 rules + <code>v1_baseline</code>) are ranked 1–7 by that "
-        "merchant's own <strong>projected ΔOpt at convergence day</strong> — the rule's post-convergence "
-        "steady-state minus V1's post-convergence steady-state, with no experimental-cost weighting. If a "
-        "rule's CR after 3 days is 30% and V1's CR after 90 days is 32%, we compare those two numbers "
-        "directly. Ranks are then averaged across merchants. Rank-aggregation is metric-agnostic — a "
-        "merchant that optimises Prepaid contributes the same kind of ordinal vote as a CR-optimising "
-        f"merchant, so the cross-merchant ranking is well-defined even with mixed optimising metrics. {metric_blurb} "
+        "merchant's own <strong>Day-91 ΔOpt</strong> — the rule's picked-arm steady-state minus V1's "
+        "picked-arm steady-state, both traffic-weighted by the merchant's cell PMF and evaluated on Day 91 "
+        "when each side's picks have stabilised on traffic. Baseline has 90 days of maturity behind its "
+        "picks; a fast rule has fewer — so a rule that picks the same arm as baseline ties at 0pp, and a "
+        "rule that picks worse arms scores negative. Ranks are then averaged across merchants. "
+        "Rank-aggregation is metric-agnostic — a merchant that optimises Prepaid contributes the same "
+        f"kind of ordinal vote as a CR-optimising merchant. {metric_blurb} "
         "The <code>v1_baseline</code> row is the cutline: anything with mean avg rank worse than "
-        "v1_baseline lost to doing nothing across the cohort.</p>"
+        "v1_baseline picked worse arms than baseline did and would be shipping a Day-91 metric below "
+        "baseline's. <em>Speed advantage (the other axis of value) is shown in the per-merchant "
+        "dashboards via mean termination day.</em></p>"
         + _rule_rank_matrix_html(data)
     ))
     # Per-size detail tables: avg-rank ranking + secondary stats. Median projected ΔOpt is
@@ -699,9 +729,9 @@ def render_cross_dashboard() -> Tuple[Path, Path]:
     rank_intro = (
         "<p class='caption'>For each size, rank the 7 strategies by <strong>mean fractional rank</strong> "
         "across merchants. Per (merchant × size), each merchant ranks the 7 strategies 1–7 by its own "
-        "<strong>projected ΔOpt at convergence day</strong> (rule's post-convergence steady-state minus "
-        "V1's post-convergence steady-state, no experimental-cost weighting). Fractional ties get the "
-        "average ordinal (1, 2.5, 2.5, 4 …). <strong>Median own-metric lift</strong> is the gate input: "
+        "<strong>Day-91 ΔOpt</strong> (rule's picked-arm steady-state minus V1's picked-arm steady-state, "
+        "both traffic-weighted and evaluated on Day 91 when picks have stabilised). Fractional ties get "
+        "the average ordinal (1, 2.5, 2.5, 4 …). <strong>Median own-metric lift</strong> is the gate input: "
         "every merchant contributes one value — its lift in <em>its own</em> optimising metric (Prepaid "
         "for Portronics; CR for the others) — and the median is taken across all 4 merchants. The pp "
         "units differ but the SIGN of the median is metric-agnostic, and each merchant carries 1/n "

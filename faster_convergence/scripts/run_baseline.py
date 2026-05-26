@@ -124,6 +124,11 @@ def main() -> None:
     parser.add_argument("--merchant", required=True, help="Merchant folder under data/")
     parser.add_argument("--max-days", type=int, default=90,
                         help="Default: 90 days. Pass an explicit integer to extend or shorten; the runner still honors V1 status='completed' as an early exit.")
+    parser.add_argument("--eval-horizon", type=int, default=None,
+                        help="If set, keep simulating past V1's status='completed' until this day "
+                             "(e.g. 90) so realized post-termination behavior is captured. Required "
+                             "for apples-to-apples day-91 cum-CR comparisons against convergence rules "
+                             "that exit early. Default None = exit at completion.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--archetype", type=Path, default=None,
                         help="Override archetype path. Defaults to archetype_lab/archetypes/<merchant_lower>/base.json.")
@@ -191,6 +196,7 @@ def main() -> None:
         min_orders_for_convergence=cfg.v1.min_orders_for_convergence,
         optimizing_metric=cfg.v1.optimizing_metric,
         sufficing_metric=cfg.v1.sufficing_metric,
+        eval_horizon=args.eval_horizon,
     )
     ended_at = datetime.now(timezone.utc).isoformat()
 

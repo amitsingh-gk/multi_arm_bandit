@@ -96,7 +96,16 @@ def _terminal_state_from_final_grid(
             state = "in_progress"
             winner = None
 
-        if project_undecided and state == "in_progress":
+        # When project_undecided=True, ALWAYS re-evaluate via V1's threshold rule
+        # on the day-91 grid — not just for in_progress cells. The picking logic
+        # is V1's `evaluate_v1_decision` (treatment must beat control by
+        # optimizing_threshold AND not drop sufficing more than sufficing_threshold;
+        # else ship control). For rule runs, this means a rule's stored day-N
+        # pick must STILL clear both gates on day-91 cum-data; if it doesn't, the
+        # projection falls back to control. This eliminates the asymmetry where
+        # baseline's picks were evaluated at day-91 but rules' picks were frozen
+        # at day-N — same convergence logic applied to the same snapshot.
+        if project_undecided:
             # Local import to avoid pulling V1/MABOptimizer at module import time.
             from simulator.rules.base import coalesce_cum_rates, evaluate_v1_decision
 

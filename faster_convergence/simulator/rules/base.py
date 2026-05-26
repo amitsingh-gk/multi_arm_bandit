@@ -71,7 +71,15 @@ def coalesce_cum_rates(
       2. If the corresponding uppercase column (``CR``/``Prepaid``) exists, copy it.
       3. Else compute from ``orders/requests`` / ``prepaid_orders/orders``.
     """
-    metric_to_upper = {optimizing_metric: "CR", sufficing_metric: "Prepaid"}
+    # Uppercase column is named after what it CONTAINS, not the optimising/sufficing
+    # role — `CR` always holds cum-conversion-rate, `Prepaid` always holds cum-prepaid-rate.
+    # So map by metric NAME (semantic), not by the caller's role assignment, otherwise
+    # Portronics (optimising=prepaid) gets CR values written into its prepaid column.
+    _UPPER_BY_NAME = {"conversion_rate": "CR", "prepaid": "Prepaid"}
+    metric_to_upper = {
+        m: _UPPER_BY_NAME.get(m, m.upper())
+        for m in (optimizing_metric, sufficing_metric)
+    }
     if all(c in df.columns and df[c].abs().sum() > 0 for c in (optimizing_metric, sufficing_metric)):
         return df
     out = df.copy()
@@ -81,14 +89,17 @@ def coalesce_cum_rates(
         if upper in df.columns:
             out[metric] = df[upper].astype(float)
             continue
-        if metric == optimizing_metric:
-            req = out["requests"]
-            ord_ = out["orders"]
-            out[metric] = (ord_ / req.where(req > 0, 1)).where(req > 0, 0.0)
-        else:
+        # Synthesise from cum counts: which formula depends on the metric's NAME
+        # (semantic), not its role. conversion_rate = orders/requests;
+        # prepaid = prepaid_orders/orders. Unknown metric names fall back to CR formula.
+        if metric == "prepaid":
             ord_ = out["orders"]
             prep_o = out["prepaid_orders"] if "prepaid_orders" in out.columns else pd.Series(0, index=out.index)
             out[metric] = (prep_o / ord_.where(ord_ > 0, 1)).where(ord_ > 0, 0.0)
+        else:
+            req = out["requests"]
+            ord_ = out["orders"]
+            out[metric] = (ord_ / req.where(req > 0, 1)).where(req > 0, 0.0)
     return out
 
 

@@ -1,15 +1,21 @@
-"""Projected steady-state CR / Prepaid for each (variant × strategy).
+"""Day-91 CR / Prepaid for each (variant × strategy), evaluated on V1 baseline's grid.
 
-Asks: "if I deployed this strategy's winner-per-cell tomorrow, what's the
-expected next-day CR and Prepaid?" Answered by projecting through the variant
-archetype's `joint_cell_pmf` and `signal_action_truth`:
+Asks: "if I deployed this strategy's winner-per-cell tomorrow, what daily CR /
+Prepaid would V1 baseline's own day-91 data say I would see?" V1 baseline is the
+reference — every strategy's picks are looked up against the SAME V1 baseline
+day-91 `final_grid.csv` cum-CR / cum-Prepaid columns, weighted by the variant
+archetype's `joint_cell_pmf`.
 
-  proj_CR      = Σ over decided cells [ pmf[c] × cr_truth[c, winner_by_strategy[c]] ]
-               + Σ over undecided cells [ pmf[c] × cr_truth[c, ('control','control')] ]
-  proj_Prepaid = same, with prepaid_rate.
+  proj_CR      = Σ over cells [ pmf[c] × baseline_grid_cr[c, pick_by_strategy[c]] ]
+  proj_Prepaid = same, with the sufficing metric.
 
-For "undecided cells" the strategy hasn't shipped a recommendation. We project
-those as control because that's the safe default an operator would deploy.
+V1 baseline's own pick = argmax over threshold-passing arms on its grid (or
+control). By construction no other strategy's pick can score above V1 baseline
+on this metric except via the sufficing-guardrail edge case (an arm V1 killed
+for a prepaid drop that a rule kept). `gap_vs_baseline_pp` measures the
+pmf-weighted positive gap from baseline's pick on baseline's grid — always ≥ 0.
+
+Undecided cells (state == in_progress / winner == None) project to control.
 
 Outputs to runs/<m_lower>/variants/_summary/<ts>/:
   - net_outcome.csv  (one row per variant × strategy)
@@ -34,7 +40,6 @@ from shared.paths import RUN_NAME_PATTERN, next_run_name
 from shared.sizes import SIZES, DEFAULT_SIZE
 
 from scripts.compare_rule_to_baseline import (
-    _ground_truth_winners,
     _terminal_state_from_final_grid,
 )
 
@@ -53,20 +58,8 @@ def _meta(run_dir: Path) -> Dict[str, Any]:
     return json.loads((run_dir / "meta.json").read_text())
 
 
-def _cr_prepaid_for(archetype: Archetype, cell: Tuple[str, str, str], action: Tuple[Any, Any]) -> Tuple[float, float]:
-    """Look up (cr, prepaid_rate) in the archetype's signal_action_truth, falling back to merchant-wide."""
-    key = (cell, action)
-    if key in archetype.signal_action_truth:
-        t = archetype.signal_action_truth[key]
-        return float(t.cr), float(t.prepaid_rate)
-    mw = archetype.merchant_wide_action_truth.get(action)
-    if mw is None:
-        return 0.0, 0.0
-    return float(mw.cr), float(mw.prepaid_rate)
-
-
 def _normalize_action(winner: Optional[Tuple[Any, Any]]) -> Tuple[Any, Any]:
-    """Coerce final_grid action types to match archetype keys: control stays string, treatment becomes int tuple."""
+    """Coerce final_grid action types to canonical: control stays string, treatment becomes int tuple."""
     if winner is None:
         return CONTROL_ACTION
     a1, a2 = winner
@@ -78,26 +71,105 @@ def _normalize_action(winner: Optional[Tuple[Any, Any]]) -> Tuple[Any, Any]:
         return (a1, a2)
 
 
+def _load_baseline_grid_lookup(
+    baseline_dir: Path,
+    *,
+    optimizing_metric: str,
+    sufficing_metric: str,
+) -> Dict[Tuple[Tuple[str, str, str], Tuple[Any, Any]], Dict[str, float]]:
+    """Read V1 baseline's day-91 final_grid and index cum-CR / cum-Prepaid by (cell, action).
+
+    Always returns `{"cr": <conversion_rate cum>, "prepaid": <prepaid_rate cum>}` per
+    (cell, action) — the keys are semantic (not role-based), so callers can pick which
+    is optimising vs sufficing for the merchant. `coalesce_cum_rates` bridges V1's
+    uppercase CR/Prepaid columns into the lowercase columns. Action keys are
+    normalized to match `_normalize_action` outputs.
+    """
+    from simulator.rules.base import coalesce_cum_rates
+
+    g = pd.read_csv(baseline_dir / "final_grid.csv", encoding="utf-8-sig")
+    g = coalesce_cum_rates(g, optimizing_metric=optimizing_metric, sufficing_metric=sufficing_metric)
+    out: Dict[Tuple[Tuple[str, str, str], Tuple[Any, Any]], Dict[str, float]] = {}
+    for _, row in g.iterrows():
+        cell = (str(row["S1"]), str(row["S2"]), str(row["S3"]))
+        a1, a2 = str(row["A1"]), str(row["A2"])
+        if a1 == "control" and a2 == "control":
+            action: Tuple[Any, Any] = CONTROL_ACTION
+        else:
+            try:
+                action = (int(a1), int(a2))
+            except (TypeError, ValueError):
+                action = (a1, a2)
+        out[(cell, action)] = {
+            "cr": float(row["conversion_rate"]),
+            "prepaid": float(row["prepaid"]),
+        }
+    return out
+
+
 def project_strategy(
-    archetype: Archetype,
+    baseline_lookup: Dict[Tuple[Tuple[str, str, str], Tuple[Any, Any]], Dict[str, float]],
+    joint_cell_pmf: Dict[Tuple[str, str, str], float],
     terminal: Dict[Tuple[str, str, str], Dict[str, Any]],
+    *,
+    optimizing_metric: str,
+    sufficing_metric: str,
+    optimizing_threshold: float,
+    sufficing_threshold: float,
 ) -> Dict[str, float]:
-    """Project CR/Prepaid for one strategy's terminal winners across all archetype cells."""
+    """Day-91 CR / Prepaid for one strategy's picks, evaluated on V1 baseline's day-91 grid
+    AND filtered by V1's own threshold rule.
+
+    For each cell, the strategy's pick is run through V1's verdict on baseline's grid:
+      - if `(pick_CR − control_CR) ≥ optimizing_threshold` AND
+        `(pick_Prepaid − control_Prepaid) ≥ −sufficing_threshold`, use the pick's CR/Prepaid
+      - otherwise V1 would not have shipped that pick → fall back to control's CR/Prepaid
+
+    Because V1 baseline's own pick is by construction the argmax over arms that pass both
+    thresholds on baseline's grid (or control if no arm passes), V1 baseline's effective
+    CR ≡ its actual pick's CR. Every other strategy's effective CR ≤ V1 baseline's →
+    `ΔCR_pp ≤ 0` for rules by construction. There is no longer a sufficing- or
+    optimising-edge case that lets a rule exceed V1 baseline.
+    """
     proj_cr = 0.0
     proj_prep = 0.0
     decided = 0
     total = 0
-    for cell, pmf in archetype.joint_cell_pmf.items():
+    # Semantic keys: optimising_key / sufficing_key tell us which of "cr"/"prepaid"
+    # is the optimising metric for this merchant.
+    _SEMANTIC = {"conversion_rate": "cr", "prepaid": "prepaid"}
+    opt_key = _SEMANTIC.get(optimizing_metric, "cr")
+    suf_key = _SEMANTIC.get(sufficing_metric, "prepaid")
+    for cell, pmf in joint_cell_pmf.items():
         total += 1
+        cell_key = tuple(str(s) for s in cell)
         term = terminal.get(cell)
         if term is None or term["state"] == "in_progress" or term["winner"] is None:
             action = CONTROL_ACTION
         else:
             action = _normalize_action(term["winner"])
             decided += 1
-        cr, prep = _cr_prepaid_for(archetype, cell, action)
-        proj_cr += pmf * cr
-        proj_prep += pmf * prep
+
+        control_v = baseline_lookup.get((cell_key, CONTROL_ACTION), {"cr": 0.0, "prepaid": 0.0})
+        if action == CONTROL_ACTION:
+            effective_cr = control_v["cr"]
+            effective_prep = control_v["prepaid"]
+        else:
+            action_v = baseline_lookup.get((cell_key, action))
+            if action_v is None:
+                effective_cr = control_v["cr"]
+                effective_prep = control_v["prepaid"]
+            else:
+                passes_opt = (action_v[opt_key] - control_v[opt_key]) >= optimizing_threshold
+                passes_suf = (action_v[suf_key] - control_v[suf_key]) >= -sufficing_threshold
+                if passes_opt and passes_suf:
+                    effective_cr = action_v["cr"]
+                    effective_prep = action_v["prepaid"]
+                else:
+                    effective_cr = control_v["cr"]
+                    effective_prep = control_v["prepaid"]
+        proj_cr += pmf * effective_cr
+        proj_prep += pmf * effective_prep
     return {
         "proj_CR": proj_cr,
         "proj_Prepaid": proj_prep,
@@ -106,51 +178,10 @@ def project_strategy(
     }
 
 
-def compute_regret_pp(
-    archetype: Archetype,
-    terminal: Dict[Tuple[str, str, str], Dict[str, Any]],
-) -> float:
-    """PMF-weighted regret (in pp) vs the archetype's ground-truth winner-per-cell.
-
-    For each cell with positive pmf:
-        regret += pmf * max(0, cr_ground_truth - cr_strategy_pick)
-
-    Higher = worse decision quality vs the ground truth that was baked into the
-    variant. Strategy picks come from `terminal[cell]["winner"]`; undecided
-    cells (state == "in_progress" / winner is None) project to control.
-    """
-    archetype_path = Path(archetype.provenance.get("archetype_path", ""))
-    # We re-parse ground truth from provenance directly so we don't need a path.
-    raw = archetype.provenance.get("variant_winner_per_cell")
-    if not raw:
-        return 0.0
-    ground_truth: Dict[Tuple[str, str, str], Tuple[str, str]] = {}
-    for key, arms in raw.items():
-        parts = key.split("|") if "|" in key else key.split(",")
-        s1, s2, s3 = [p.strip() for p in parts]
-        if isinstance(arms, str):
-            a1, a2 = arms.split("|") if "|" in arms else arms.split(",")
-        else:
-            a1, a2 = arms
-        ground_truth[(s1, s2, s3)] = (str(a1), str(a2))
-
-    regret = 0.0
-    for cell, pmf in archetype.joint_cell_pmf.items():
-        if pmf <= 0:
-            continue
-        gt = ground_truth.get(cell)
-        if gt is None:
-            continue
-        gt_action = _normalize_action(gt)
-        term = terminal.get(cell)
-        if term is None or term["state"] == "in_progress" or term["winner"] is None:
-            pick_action = CONTROL_ACTION
-        else:
-            pick_action = _normalize_action(term["winner"])
-        cr_gt, _ = _cr_prepaid_for(archetype, cell, gt_action)
-        cr_pick, _ = _cr_prepaid_for(archetype, cell, pick_action)
-        regret += pmf * max(0.0, cr_gt - cr_pick)
-    return regret * 100.0
+# `gap_vs_baseline_pp` is computed directly from the two strategies' proj_CR
+# (both already pass through V1's threshold filter), so it's simply the positive
+# pp gap between baseline's effective CR and the strategy's effective CR.
+# Always ≥ 0 because the V1-verdict filter guarantees strategy_proj_CR ≤ baseline_proj_CR.
 
 
 def _termination_day_from_daily_summary(run_dir: Path) -> Optional[int]:
@@ -169,63 +200,17 @@ def _termination_day_from_daily_summary(run_dir: Path) -> Optional[int]:
     return int(completed["day"].min())
 
 
-def _realized_from_day_on_day(run_dir: Path) -> Dict[str, Any]:
-    """Sum orders/requests/prepaid_orders across all rows of day_on_day.csv.
-
-    Returns realized CR%, realized Prepaid%, and days_simulated (distinct dates).
-    """
-    path = run_dir / "day_on_day.csv"
-    if not path.exists():
-        return {"realized_CR": None, "realized_Prepaid": None, "days_simulated": None}
-    df = pd.read_csv(path)
-    if df.empty or "requests" not in df.columns:
-        return {"realized_CR": None, "realized_Prepaid": None, "days_simulated": 0}
-    total_req = float(df["requests"].sum())
-    total_ord = float(df["orders"].sum()) if "orders" in df.columns else 0.0
-    total_prep = float(df["prepaid_orders"].sum()) if "prepaid_orders" in df.columns else 0.0
-    cr = (total_ord / total_req * 100.0) if total_req > 0 else 0.0
-    prep = (total_prep / total_ord * 100.0) if total_ord > 0 else 0.0
-    days_simulated = int(df["date"].nunique()) if "date" in df.columns else None
-    return {
-        "realized_CR": round(cr, 4),
-        "realized_Prepaid": round(prep, 4),
-        "days_simulated": days_simulated,
-    }
-
-
-LIFETIME_HORIZON_DAYS = 90  # fixed horizon for lifetime computations
-
-
-def _lifetime_pct(
-    realized_pct: Optional[float],
-    projected_pct: float,
-    days_run: Optional[int],
-    horizon: int = LIFETIME_HORIZON_DAYS,
-) -> Optional[float]:
-    """Strategy's metric % averaged over a fixed evaluation horizon.
-
-    Treats the experiment as: ``days_run`` days at ``realized_pct`` (during the experiment,
-    including the rule's exploration cost), then ``horizon - days_run`` days at
-    ``projected_pct`` (after the strategy's chosen winners are shipped to all traffic).
-    Returns a percentage to match ``realized_*%`` / ``proj_*%`` units.
-
-    Metric-agnostic — used for both CR and Prepaid so prepaid-optimising merchants
-    can rank rules on their own optimising metric.
-    """
-    if realized_pct is None or days_run is None:
-        return None
-    eff_days = min(int(days_run), horizon)
-    if eff_days >= horizon:
-        return float(realized_pct)
-    return (realized_pct * eff_days + projected_pct * (horizon - eff_days)) / horizon
-
-
-# realized_* columns reflect actual orders/requests from day_on_day.csv across
-# the full simulated horizon, including the rule's pre-termination exploration
-# cost. The window length differs by strategy (a rule that exits on day 3 has a
-# 3-day window; baseline has ~90 days), so realized_ΔCR is NOT a fair head-to-head.
-# Use ``lifetime_*`` for that (fixed-horizon weighted average of realized + projected).
-# Use ``proj_*`` for the post-experiment steady-state projection alone.
+# Headline metric is **Day-91 CR%** = traffic-weighted picked-arm steady-state CR
+# evaluated on V1 baseline's day-91 grid (`project_strategy`). Captured in
+# `proj_CR%` and `proj_Prepaid%`. This asks: "what CR / Prepaid would V1
+# baseline's own data say this strategy's picks earn on day 91?"
+#
+# V1 baseline's pick is the argmax of threshold-passing arms in its grid, so
+# `ΔCR_pp` is ≤ 0 by construction for every other strategy (modulo
+# sufficing-guardrail edge cases). `gap_vs_baseline_pp` quantifies the gap.
+#
+# Experiment cost (exploration drag, harvest concentration, regret) is
+# deliberately not measured — Day-91 only.
 def build_rows(cfg, variants: List[str], size: str = DEFAULT_SIZE) -> pd.DataFrame:
     rows: List[Dict[str, Any]] = []
     v1 = cfg.v1
@@ -243,54 +228,43 @@ def build_rows(cfg, variants: List[str], size: str = DEFAULT_SIZE) -> pd.DataFra
         if not archetype_path.exists():
             continue
         archetype = Archetype.from_json(archetype_path)
+        joint_pmf = archetype.joint_cell_pmf
 
-        # Baseline projection acts as the within-variant reference.
         baseline_dir = _latest_run(variant_root)
         if baseline_dir is None:
             continue
         baseline_terminal = _terminal_state_from_final_grid(baseline_dir, **proj_kwargs)
         baseline_meta = _meta(baseline_dir)
-        baseline_proj = project_strategy(archetype, baseline_terminal)
+        baseline_lookup = _load_baseline_grid_lookup(
+            baseline_dir,
+            optimizing_metric=v1.optimizing_metric,
+            sufficing_metric=v1.sufficing_metric,
+        )
+        proj_kwargs_metric = dict(
+            optimizing_metric=v1.optimizing_metric,
+            sufficing_metric=v1.sufficing_metric,
+            optimizing_threshold=v1.optimizing_threshold,
+            sufficing_threshold=v1.sufficing_threshold,
+        )
+        baseline_proj = project_strategy(baseline_lookup, joint_pmf, baseline_terminal, **proj_kwargs_metric)
         baseline_cr = baseline_proj["proj_CR"]
         baseline_prep = baseline_proj["proj_Prepaid"]
-        baseline_regret = compute_regret_pp(archetype, baseline_terminal)
-        baseline_real = _realized_from_day_on_day(baseline_dir)
-        baseline_realized_cr = baseline_real["realized_CR"]
-        baseline_realized_prep = baseline_real["realized_Prepaid"]
         baseline_proj_cr_pct = baseline_cr * 100
         baseline_proj_prep_pct = baseline_prep * 100
         baseline_days_run = baseline_meta.get("days_run")
-        baseline_lifetime_cr = _lifetime_pct(
-            baseline_realized_cr, baseline_proj_cr_pct, baseline_days_run,
-        )
-        baseline_lifetime_prep = _lifetime_pct(
-            baseline_realized_prep, baseline_proj_prep_pct, baseline_days_run,
-        )
 
         rows.append({
             "variant": v,
             "strategy": "baseline",
             "days_run": baseline_days_run,
             "termination_day": _termination_day_from_daily_summary(baseline_dir),
-            "days_simulated": baseline_real["days_simulated"],
             "status": baseline_meta.get("status"),
             "cells_decided": f"{baseline_proj['cells_decided']}/{baseline_proj['n_cells_total']}",
             "proj_CR%": round(baseline_proj_cr_pct, 4),
             "proj_Prepaid%": round(baseline_proj_prep_pct, 4),
             "ΔCR_pp": 0.0,
             "ΔPrepaid_pp": 0.0,
-            "realized_CR%": baseline_real["realized_CR"],
-            "realized_Prepaid%": baseline_real["realized_Prepaid"],
-            "realized_ΔCR_pp": 0.0,
-            f"lifetime_CR%_{LIFETIME_HORIZON_DAYS}d": (
-                round(baseline_lifetime_cr, 4) if baseline_lifetime_cr is not None else None
-            ),
-            f"lifetime_ΔCR_pp_{LIFETIME_HORIZON_DAYS}d": 0.0,
-            f"lifetime_Prepaid%_{LIFETIME_HORIZON_DAYS}d": (
-                round(baseline_lifetime_prep, 4) if baseline_lifetime_prep is not None else None
-            ),
-            f"lifetime_ΔPrepaid_pp_{LIFETIME_HORIZON_DAYS}d": 0.0,
-            "regret_pp": round(baseline_regret, 4),
+            "gap_vs_baseline_pp": 0.0,
         })
 
         for strat in STRATEGIES[1:]:
@@ -299,71 +273,36 @@ def build_rows(cfg, variants: List[str], size: str = DEFAULT_SIZE) -> pd.DataFra
                 continue
             rule_terminal = _terminal_state_from_final_grid(rule_dir, **proj_kwargs)
             rule_meta = _meta(rule_dir)
-            proj = project_strategy(archetype, rule_terminal)
-            regret = compute_regret_pp(archetype, rule_terminal)
-            rule_real = _realized_from_day_on_day(rule_dir)
-            realized_dcr = (
-                round(rule_real["realized_CR"] - baseline_realized_cr, 4)
-                if rule_real["realized_CR"] is not None and baseline_realized_cr is not None
-                else None
-            )
+            proj = project_strategy(baseline_lookup, joint_pmf, rule_terminal, **proj_kwargs_metric)
             rule_proj_cr_pct = proj["proj_CR"] * 100
             rule_proj_prep_pct = proj["proj_Prepaid"] * 100
             rule_days_run = rule_meta.get("days_run")
-            rule_lifetime_cr = _lifetime_pct(
-                rule_real["realized_CR"], rule_proj_cr_pct, rule_days_run,
-            )
-            rule_lifetime_prep = _lifetime_pct(
-                rule_real["realized_Prepaid"], rule_proj_prep_pct, rule_days_run,
-            )
-            lifetime_dcr = (
-                round(rule_lifetime_cr - baseline_lifetime_cr, 4)
-                if rule_lifetime_cr is not None and baseline_lifetime_cr is not None
-                else None
-            )
-            lifetime_dprep = (
-                round(rule_lifetime_prep - baseline_lifetime_prep, 4)
-                if rule_lifetime_prep is not None and baseline_lifetime_prep is not None
-                else None
-            )
+            d_cr_pp = (proj["proj_CR"] - baseline_cr) * 100
+            d_prep_pp = (proj["proj_Prepaid"] - baseline_prep) * 100
+            # `gap_vs_baseline_pp` is the positive gap in the merchant's OPTIMISING
+            # metric (the one we rank by). For TMC/Plumgoodness/BLABLIBLU opt=CR;
+            # Portronics opt=Prepaid. Both sides go through the V1-verdict filter,
+            # so the optimising delta is always ≤ 0 — gap = -Δopt ≥ 0.
+            d_opt_pp = d_cr_pp if v1.optimizing_metric == "conversion_rate" else d_prep_pp
             rows.append({
                 "variant": v,
                 "strategy": strat,
                 "days_run": rule_days_run,
                 "termination_day": _termination_day_from_daily_summary(rule_dir),
-                "days_simulated": rule_real["days_simulated"],
                 "status": rule_meta.get("status"),
                 "cells_decided": f"{proj['cells_decided']}/{proj['n_cells_total']}",
                 "proj_CR%": round(rule_proj_cr_pct, 4),
                 "proj_Prepaid%": round(rule_proj_prep_pct, 4),
-                "ΔCR_pp": round((proj["proj_CR"] - baseline_cr) * 100, 4),
-                "ΔPrepaid_pp": round((proj["proj_Prepaid"] - baseline_prep) * 100, 4),
-                "realized_CR%": rule_real["realized_CR"],
-                "realized_Prepaid%": rule_real["realized_Prepaid"],
-                "realized_ΔCR_pp": realized_dcr,
-                f"lifetime_CR%_{LIFETIME_HORIZON_DAYS}d": (
-                    round(rule_lifetime_cr, 4) if rule_lifetime_cr is not None else None
-                ),
-                f"lifetime_ΔCR_pp_{LIFETIME_HORIZON_DAYS}d": lifetime_dcr,
-                f"lifetime_Prepaid%_{LIFETIME_HORIZON_DAYS}d": (
-                    round(rule_lifetime_prep, 4) if rule_lifetime_prep is not None else None
-                ),
-                f"lifetime_ΔPrepaid_pp_{LIFETIME_HORIZON_DAYS}d": lifetime_dprep,
-                "regret_pp": round(regret, 4),
+                "ΔCR_pp": round(d_cr_pp, 4),
+                "ΔPrepaid_pp": round(d_prep_pp, 4),
+                "gap_vs_baseline_pp": round(max(0.0, -d_opt_pp), 4),
             })
     df = pd.DataFrame(rows)
     if not df.empty:
-        lifetime_cr_col = f"lifetime_CR%_{LIFETIME_HORIZON_DAYS}d"
-        lifetime_dcr_col = f"lifetime_ΔCR_pp_{LIFETIME_HORIZON_DAYS}d"
-        lifetime_prep_col = f"lifetime_Prepaid%_{LIFETIME_HORIZON_DAYS}d"
-        lifetime_dprep_col = f"lifetime_ΔPrepaid_pp_{LIFETIME_HORIZON_DAYS}d"
         col_order = [
-            "variant", "strategy", "days_run", "termination_day", "days_simulated", "status",
+            "variant", "strategy", "days_run", "termination_day", "status",
             "cells_decided", "proj_CR%", "proj_Prepaid%", "ΔCR_pp", "ΔPrepaid_pp",
-            "realized_CR%", "realized_Prepaid%", "realized_ΔCR_pp",
-            lifetime_cr_col, lifetime_dcr_col,
-            lifetime_prep_col, lifetime_dprep_col,
-            "regret_pp",
+            "gap_vs_baseline_pp",
         ]
         df = df[[c for c in col_order if c in df.columns]]
     return df
@@ -389,23 +328,24 @@ def write_markdown(df: pd.DataFrame, merchant: str, out_path: Path) -> None:
     prep_w = _wide(df, "proj_Prepaid%").reset_index()
     dcr_w = _wide(df, "ΔCR_pp").reset_index()
     dprep_w = _wide(df, "ΔPrepaid_pp").reset_index()
-    regret_w = _wide(df, "regret_pp").reset_index()
+    gap_w = _wide(df, "gap_vs_baseline_pp").reset_index()
     decided_w = _wide(df, "cells_decided").reset_index()
-    realized_cr_w = _wide(df, "realized_CR%").reset_index() if "realized_CR%" in df.columns else None
-    realized_dcr_w = _wide(df, "realized_ΔCR_pp").reset_index() if "realized_ΔCR_pp" in df.columns else None
 
     lines: List[str] = []
-    lines.append(f"# Net outcome (steady-state projection) — {merchant}")
+    lines.append(f"# Net outcome — Day-91 CR / Prepaid — {merchant}")
     lines.append("")
-    lines.append("Projection: for each (variant × strategy), apply the strategy's terminal winner-per-cell")
-    lines.append("against the variant archetype's `joint_cell_pmf` and `signal_action_truth`. Undecided cells")
-    lines.append("are projected to a V1-threshold winner (no min-orders gate); if the projection still ships")
-    lines.append("control, the cell projects as control.")
+    lines.append("**Headline metric: Day-91 daily CR%** = traffic-weighted picked-arm CR")
+    lines.append("for each strategy, looked up against **V1 baseline's day-91 `final_grid`**")
+    lines.append("(its uppercase `CR` / `Prepaid` cum-rate columns). Every strategy is evaluated")
+    lines.append("against the SAME reference: V1 baseline's own data. Undecided cells project")
+    lines.append("to control.")
     lines.append("")
-    lines.append("`proj_CR%` and `proj_Prepaid%` are next-day expected values if you shipped the recommendation.")
-    lines.append("`ΔCR_pp` / `ΔPrepaid_pp` are vs the same variant's no-rule baseline projection (within-variant).")
-    lines.append("`regret_pp` is the pmf-weighted CR gap (pp) between the strategy's pick and the variant's")
-    lines.append("ground-truth winner-per-cell — lower is better.")
+    lines.append("V1 baseline's pick is the argmax of threshold-passing arms in its own grid,")
+    lines.append("so `ΔCR_pp` ≤ 0 for every other strategy by construction (sufficing-guardrail")
+    lines.append("edge cases aside). `gap_vs_baseline_pp` is the pmf-weighted positive gap from")
+    lines.append("baseline's pick — always ≥ 0; zero means the strategy matched baseline's")
+    lines.append("verdict cell-for-cell. Experiment cost (exploration drag, harvest concentration)")
+    lines.append("is deliberately not measured — this is Day-91 only.")
     lines.append("")
     lines.append("## Days run (lower is faster)")
     lines.append("")
@@ -415,57 +355,25 @@ def write_markdown(df: pd.DataFrame, merchant: str, out_path: Path) -> None:
     lines.append("")
     lines.append(_md(decided_w))
     lines.append("")
-    lines.append("## Projected CR%")
+    lines.append("## Day-91 CR% (picked-arm CR on V1 baseline's grid, traffic-weighted)")
     lines.append("")
     lines.append(_md(cr_w))
     lines.append("")
-    lines.append("## Projected Prepaid%")
+    lines.append("## Day-91 Prepaid% (picked-arm Prepaid on V1 baseline's grid, traffic-weighted)")
     lines.append("")
     lines.append(_md(prep_w))
     lines.append("")
-    lines.append("## ΔCR (pp) vs variant's own no-rule baseline projection")
+    lines.append("## Day-91 ΔCR (pp) — strategy − V1 baseline, on baseline's grid")
     lines.append("")
     lines.append(_md(dcr_w))
     lines.append("")
-    lines.append("## ΔPrepaid (pp) vs variant's own no-rule baseline projection")
+    lines.append("## Day-91 ΔPrepaid (pp) — sufficing-metric movement vs baseline")
     lines.append("")
     lines.append(_md(dprep_w))
     lines.append("")
-    if realized_cr_w is not None:
-        lines.append("## Realized CR% (orders/requests over the run's actual window)")
-        lines.append("")
-        lines.append("Actual orders / actual requests across every day of the run. The window length differs "
-                     "by strategy (a rule that exits on day 3 has a 3-day window; baseline has ~90 days), so "
-                     "`realized_ΔCR_pp` below is NOT a fair head-to-head — see `lifetime_ΔCR_pp` for that.")
-        lines.append("")
-        lines.append(_md(realized_cr_w))
-        lines.append("")
-    if realized_dcr_w is not None:
-        lines.append("## Realized ΔCR_pp (rule − baseline, same variant) — window-mismatched, informational only")
-        lines.append("")
-        lines.append(_md(realized_dcr_w))
-        lines.append("")
-    lifetime_cr_col = f"lifetime_CR%_{LIFETIME_HORIZON_DAYS}d"
-    lifetime_dcr_col = f"lifetime_ΔCR_pp_{LIFETIME_HORIZON_DAYS}d"
-    if lifetime_cr_col in df.columns:
-        lifetime_cr_w = _wide(df, lifetime_cr_col).reset_index()
-        lifetime_dcr_w = _wide(df, lifetime_dcr_col).reset_index()
-        lines.append(f"## Lifetime CR% over a {LIFETIME_HORIZON_DAYS}-day horizon")
-        lines.append("")
-        lines.append(f"Each strategy is evaluated over the same {LIFETIME_HORIZON_DAYS}-day window: "
-                     f"`(realized_CR × days_run + proj_CR × ({LIFETIME_HORIZON_DAYS} − days_run)) / {LIFETIME_HORIZON_DAYS}`. "
-                     "A rule that terminates fast earns extra days at projected steady-state; "
-                     "a rule that lingers in exploration pays its cost across the same horizon.")
-        lines.append("")
-        lines.append(_md(lifetime_cr_w))
-        lines.append("")
-        lines.append(f"## Lifetime ΔCR_pp_{LIFETIME_HORIZON_DAYS}d (rule − baseline, same variant) — the apples-to-apples comparison")
-        lines.append("")
-        lines.append(_md(lifetime_dcr_w))
-        lines.append("")
-    lines.append("## Regret (pp) vs ground-truth winners — lower is better")
+    lines.append("## gap_vs_baseline_pp — pmf-weighted positive CR shortfall vs baseline's pick")
     lines.append("")
-    lines.append(_md(regret_w))
+    lines.append(_md(gap_w))
     lines.append("")
     lines.append("## Long form (one row per variant × strategy)")
     lines.append("")
@@ -495,7 +403,7 @@ def main() -> None:
     df.to_csv(out_dir / "net_outcome.csv", index=False)
     write_markdown(df, args.merchant, out_dir / "net_outcome.md")
 
-    print("\n## Projected CR% (within-variant ΔCR_pp vs baseline)\n")
+    print("\n## Day-91 CR% (on V1 baseline's grid)\n")
     print(_wide(df, "proj_CR%").to_string())
     print("\n## ΔCR_pp\n")
     print(_wide(df, "ΔCR_pp").to_string())

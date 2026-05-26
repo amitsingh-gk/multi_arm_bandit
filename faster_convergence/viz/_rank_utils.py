@@ -1,11 +1,19 @@
 """Fractional rank aggregation across the 7 convergence strategies.
 
 The 7 strategies are the 6 convergence rules + `v1_baseline` (no-rule, V1's own
-convergence). v1_baseline's Lifetime ΔCR vs itself = 0pp by construction — it is
-the reference, included so any rule whose 90-day lifetime ΔCR is *below* zero
-ranks worse than doing nothing.
+convergence). v1_baseline's Day-91 ΔCR vs itself = 0pp by construction — it is
+the reference, included so any rule whose Day-91 ΔCR is *below* zero ranks worse
+than doing nothing.
 
-Ranking convention: higher Lifetime ΔCR (90d) → better → rank 1.
+**Ranking metric: Day-91 ΔCR_pp** (or ΔPrepaid_pp for Prepaid-optimising merchants).
+This is the picked-arm steady-state delta — the daily CR the merchant would see
+on Day 91, after each strategy's chosen winners have stabilised on traffic.
+Baseline (V1) has 90 days of maturity behind its picks; a faster rule has fewer.
+A fast rule that picks the same arm as baseline ties on Day-91 CR but wins on
+speed; a fast rule that picks worse arms loses on Day-91 CR — and that loss is
+what this ranking surfaces.
+
+Ranking convention: higher Day-91 ΔCR → better → rank 1.
 Tie-handling: fractional (pandas `method='average'`) — ties get the average of
 their ordinal positions (1, 2.5, 2.5, 4), not competition ranks (1, 2, 2, 4).
 """
@@ -32,27 +40,20 @@ def metric_label(optimizing_metric: str) -> str:
     return _METRIC_LABEL.get(optimizing_metric, optimizing_metric)
 
 
-def lifetime_opt_col(optimizing_metric: str, horizon_days: int = 90) -> str:
-    """net_outcome.csv column holding the merchant's optimising-metric lifetime ΔPP."""
-    return f"lifetime_Δ{metric_label(optimizing_metric)}_pp_{horizon_days}d"
+def day91_delta_col(optimizing_metric: str) -> str:
+    """net_outcome.csv column holding the Day-91 ΔPP for the optimising metric.
 
-
-def projected_delta_col(optimizing_metric: str) -> str:
-    """net_outcome.csv column holding the projected ΔPP for the optimising metric."""
+    Day-91 ΔPP = (rule's picked-arm steady-state metric) − (V1 baseline's picked-arm
+    steady-state metric), traffic-weighted by `joint_cell_pmf`. By Day 91 each
+    side's chosen winners have stabilised, so this is the daily-metric delta you
+    would observe on Day 91 under each strategy's picks.
+    """
     return f"Δ{metric_label(optimizing_metric)}_pp"
 
 
-def find_lifetime_opt_col(columns: Iterable[str]) -> Optional[str]:
-    """Discover whichever lifetime-Δ optimising-metric column is present.
-
-    Use when a caller does NOT yet know the merchant's optimising metric (e.g.
-    a generic loader that inspects CSV columns). Returns the first column
-    matching `lifetime_Δ<METRIC>_pp_<N>d`; None if none present.
-    """
-    for c in columns:
-        if c.startswith("lifetime_Δ") and "_pp_" in c:
-            return c
-    return None
+# Legacy alias — older callers (cross_merchant_dashboard) import this name.
+# Same column, just framed as "Day-91" rather than "projected at convergence".
+projected_delta_col = day91_delta_col
 
 # Rule order matches scripts/net_outcome.py:STRATEGIES (minus "baseline" which
 # is renamed to v1_baseline here). Used to fill in absent strategies as NaN so
@@ -68,34 +69,34 @@ RULE_NAMES: Tuple[str, ...] = (
 STRATEGIES_WITH_BASELINE: Tuple[str, ...] = (V1_BASELINE,) + RULE_NAMES
 
 
-def fractional_ranks(lifetime_by_strategy: Dict[str, float]) -> Dict[str, float]:
-    """Rank strategies by Lifetime ΔCR (90d), fractional ties.
+def fractional_ranks(delta_by_strategy: Dict[str, float]) -> Dict[str, float]:
+    """Rank strategies by Day-91 ΔPP, fractional ties.
 
-    Input: `{strategy_name: lifetime_pp}`. Higher lifetime_pp ranks lower (better).
-    Strategies with NaN lifetime are placed last with rank = max+1 of the
-    non-NaN entries (so missing data doesn't pretend to win).
+    Input: `{strategy_name: delta_pp}` (Day-91 ΔCR_pp or ΔPrepaid_pp depending on
+    optimising metric). Higher delta_pp ranks better (rank 1). Strategies with
+    NaN delta are placed last with rank = max+1 of the non-NaN entries.
 
     Returns: `{strategy_name: rank}` where rank ∈ [1, n_strategies].
     """
-    if not lifetime_by_strategy:
+    if not delta_by_strategy:
         return {}
-    s = pd.Series(lifetime_by_strategy, dtype=float)
-    # ascending=False so the highest lifetime_pp gets rank 1.
+    s = pd.Series(delta_by_strategy, dtype=float)
+    # ascending=False so the highest delta_pp gets rank 1.
     # na_option='bottom' puts NaNs last in the ranking.
     ranked = s.rank(method="average", ascending=False, na_option="bottom")
     return {k: float(v) for k, v in ranked.items()}
 
 
 def per_merchant_size_ranks(
-    per_strategy_lifetime: Dict[str, float],
+    per_strategy_delta: Dict[str, float],
 ) -> Dict[str, float]:
     """Convenience wrapper: ensure v1_baseline (=0pp) is included before ranking.
 
-    Pass in a `{rule_name: mean_lifetime_pp_across_variants}` for one (merchant, size).
-    v1_baseline gets added at lifetime_pp=0 (the reference). Rules absent from the
+    Pass in a `{rule_name: mean_day91_pp_across_variants}` for one (merchant, size).
+    v1_baseline gets added at delta_pp=0 (the reference). Rules absent from the
     input stay absent — caller controls inclusion.
     """
-    augmented = dict(per_strategy_lifetime)
+    augmented = dict(per_strategy_delta)
     augmented.setdefault(V1_BASELINE, 0.0)
     return fractional_ranks(augmented)
 
