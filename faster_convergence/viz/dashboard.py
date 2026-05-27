@@ -668,11 +668,24 @@ def _rule_rank_matrix_html(
         return f'<td class="{klass}"><strong>{rank_txt}</strong>{note}</td>'
 
     def mean_rank_label(strat: str) -> str:
-        ranks = [v[0] for v in strategy_view.get(strat, {}).values()]
-        if not ranks:
+        by_size = strategy_view.get(strat, {})
+        # Walk `sizes` so the breakdown reads in canonical order (small → native → large)
+        # rather than insertion order; skip sizes where this strategy has no data.
+        ordered = [(s, by_size[s][0]) for s in sizes if s in by_size]
+        if not ordered:
             return "—"
+        ranks = [r for _, r in ordered]
         avg = sum(ranks) / len(ranks)
-        return f"{avg:.2f}"
+        avg_txt = f"{int(avg)}" if float(avg).is_integer() else f"{avg:.2f}"
+
+        def _rk(r: float) -> str:
+            return f"{int(r)}" if float(r).is_integer() else f"{r:.1f}"
+
+        if len(ordered) == 1:
+            # Single-size case: the mean *is* the only per-size rank — no breakdown needed.
+            return avg_txt
+        breakdown = " · ".join(f"{s}={_rk(r)}" for s, r in ordered)
+        return f"{avg_txt}<br><span class='tag'>({breakdown})</span>"
 
     def overlap_cell(strat: str) -> str:
         if strat == V1_BASELINE:
@@ -721,6 +734,10 @@ def _rule_rank_matrix_html(
         f'is clamped to ≤0pp before ranking, so it cannot beat v1_baseline. The cell shows '
         f'<code>sufficing fail</code> in red when this clamp activates. The 7th strategy is '
         f'<code>v1_baseline</code> (V1\'s own convergence, Δ{label} = 0pp by definition). '
+        f'The <strong>mean rank</strong> column shows the per-size decomposition under the '
+        f'average (e.g. <code>1.33 (small=1 · native=1 · large=2)</code>) so you can see exactly '
+        f'which sizes pulled v1_baseline off rank&nbsp;1 — usually a tie at one size (rank 1.5) '
+        f'or a sufficing-clamped rule overtaking on raw Δ at one size. '
         f'Day-91 Δ{label} = picks-at-end × <code>signal_action_truth</code>, weighted by cell PMF. '
         f'It is a <em>projection</em> from the picks each side would ship at day 91, NOT a cumulative '
         f'measurement over the 90 days. Exploration cost is excluded. With <code>--eval-horizon 90</code>, '
